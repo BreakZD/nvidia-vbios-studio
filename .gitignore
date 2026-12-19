@@ -1,0 +1,37 @@
+# NVIDIA / OEM VBIOS binaries and personal backups (NEVER commit)
+*.rom
+*.rom.json
+*.rom.sha256
+*.rom.meta.json
+orig_backup*
+backups/
+recovery/
+state/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments & secrets
+.venv/
+venv/
+env/
+.env
+.env.*
+
+# IDE / OS metadata
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store
