@@ -199,7 +199,7 @@ class TestGuiLiveLanguageSwitch:
         )
         try:
             # Starts in English with zero Hangul in visible tab titles
-            tabs_en = [win.tabs.tabText(i) for i in range(win.tabs.count())]
+            tabs_en = [win.tabs.tabText(i).replace("&&", "&") for i in range(win.tabs.count())]
             assert tabs_en == [
                 "1. Dashboard & Backup",
                 "2. VBIOS Editor",
@@ -223,7 +223,7 @@ class TestGuiLiveLanguageSwitch:
             win.lang_combo.setCurrentIndex(ko_idx)
             assert get_language() == "ko"
             assert load_saved_language(cfg) == "ko"
-            tabs_ko = [win.tabs.tabText(i) for i in range(win.tabs.count())]
+            tabs_ko = [win.tabs.tabText(i).replace("&&", "&") for i in range(win.tabs.count())]
             assert tabs_ko == [
                 "1. 대시보드 & 백업",
                 "2. VBIOS 편집기",
@@ -241,7 +241,7 @@ class TestGuiLiveLanguageSwitch:
             win.lang_combo.setCurrentIndex(en_idx)
             assert get_language() == "en"
             assert load_saved_language(cfg) == "en"
-            assert [win.tabs.tabText(i) for i in range(win.tabs.count())] == tabs_en
+            assert [win.tabs.tabText(i).replace("&&", "&") for i in range(win.tabs.count())] == tabs_en
             if has_rom:
                 assert win.editor_tab._controls["power_max_w"].value() == 115.0
         finally:

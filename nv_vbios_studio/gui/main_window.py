@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMessageBox,
     QStatusBar,
     QTabWidget,
     QVBoxLayout,
@@ -35,7 +36,9 @@ from ..i18n import (
     tr,
 )
 from ..models import GpuAdapterInfo
+from ..nvapi_bridge import unload_nvapi
 from ..registry_loader import InMemoryRegistryBackend, VbiosRegistryLoader, WindowsRegistryBackend
+from ..rom_extractor import find_nvflash_executable
 from .dialogs import PostRebootReportDialog
 from .tabs import ApplyTab, DashboardTab, EditorTab, MonitorTab, VerifyTab
 from .theme import (
@@ -43,7 +46,10 @@ from .theme import (
     COLORS,
     apply_badge_tone,
     default_workspace_root,
+    get_app_icon,
+    install_wheel_guard,
     make_badge,
+    qt_escape_amp,
     short_reg_key,
 )
 
@@ -110,9 +116,13 @@ class MainWindow(QMainWindow):
         self._reg_status: dict[str, Any] = {}
         self._closed = False
         self._has_probed = False
+        self._monitor_was_running_before_quiesce = False
 
         self.resize(1240, 860)
         self.setMinimumSize(1060, 720)
+        app_icon = get_app_icon()
+        if not app_icon.isNull():
+            self.setWindowIcon(app_icon)
         self.setStyleSheet(APP_QSS)
 
         self._build_ui()
@@ -153,7 +163,7 @@ class MainWindow(QMainWindow):
 
         title_col = QVBoxLayout()
         title_col.setSpacing(1)
-        self.app_title_lbl = QLabel(tr("gui.window.app_title"))
+        self.app_title_lbl = QLabel(tr("gui.window.app_title", ver=__version__))
         self.app_title_lbl.setObjectName("appTitle")
         self.app_subtitle_lbl = QLabel(tr("gui.window.app_subtitle"))
         self.app_subtitle_lbl.setObjectName("appSubtitle")
@@ -185,6 +195,7 @@ class MainWindow(QMainWindow):
         self.lang_combo.setObjectName("langCombo")
         self.lang_combo.setToolTip(tr("gui.window.lang_tooltip"))
         self.lang_combo.setMinimumWidth(96)
+        install_wheel_guard(self.lang_combo)
         self.lang_combo.setStyleSheet(
             f"QComboBox#langCombo {{ background-color: {COLORS['elevated']}; "
             f"border: 1px solid {COLORS['border_strong']}; border-radius: 6px; "
@@ -211,15 +222,16 @@ class MainWindow(QMainWindow):
             loader=self.loader,
             runonce=self.runonce,
             dry_run=self.dry_run,
+            nvflash_path_getter=self._get_nvflash_executable,
         )
         self.verify_tab = VerifyTab(self.workspace_root, diagnostics=self.diagnostics)
         self.monitor_tab = MonitorTab(dry_run=self.dry_run)
 
-        self.tabs.addTab(self.dashboard_tab, tr("gui.tab.dashboard"))
-        self.tabs.addTab(self.editor_tab, tr("gui.tab.editor"))
-        self.tabs.addTab(self.apply_tab, tr("gui.tab.apply"))
-        self.tabs.addTab(self.verify_tab, tr("gui.tab.verify"))
-        self.tabs.addTab(self.monitor_tab, tr("gui.tab.monitor"))
+        self.tabs.addTab(self.dashboard_tab, qt_escape_amp(tr("gui.tab.dashboard")))
+        self.tabs.addTab(self.editor_tab, qt_escape_amp(tr("gui.tab.editor")))
+        self.tabs.addTab(self.apply_tab, qt_escape_amp(tr("gui.tab.apply")))
+        self.tabs.addTab(self.verify_tab, qt_escape_amp(tr("gui.tab.verify")))
+        self.tabs.addTab(self.monitor_tab, qt_escape_amp(tr("gui.tab.monitor")))
         root.addWidget(self.tabs, 1)
 
         self.setCentralWidget(central)
@@ -252,7 +264,7 @@ class MainWindow(QMainWindow):
         """Live-retranslate the main window, header, tab titles, status bar, and all 5 tabs."""
         self._sync_lang_combo()
         self._apply_window_title()
-        self.app_title_lbl.setText(tr("gui.window.app_title"))
+        self.app_title_lbl.setText(tr("gui.window.app_title", ver=__version__))
         self.app_subtitle_lbl.setText(tr("gui.window.app_subtitle"))
         self.lang_combo.setToolTip(tr("gui.window.lang_tooltip"))
         if self.hdr_dry_run_pill is not None:
@@ -279,11 +291,11 @@ class MainWindow(QMainWindow):
             apply_badge_tone(self.hdr_override_pill, "muted", tr("gui.window.hdr_override_init"))
             self._show_ready_status()
 
-        self.tabs.setTabText(self.TAB_DASHBOARD, tr("gui.tab.dashboard"))
-        self.tabs.setTabText(self.TAB_EDITOR, tr("gui.tab.editor"))
-        self.tabs.setTabText(self.TAB_APPLY, tr("gui.tab.apply"))
-        self.tabs.setTabText(self.TAB_VERIFY, tr("gui.tab.verify"))
-        self.tabs.setTabText(self.TAB_MONITOR, tr("gui.tab.monitor"))
+        self.tabs.setTabText(self.TAB_DASHBOARD, qt_escape_amp(tr("gui.tab.dashboard")))
+        self.tabs.setTabText(self.TAB_EDITOR, qt_escape_amp(tr("gui.tab.editor")))
+        self.tabs.setTabText(self.TAB_APPLY, qt_escape_amp(tr("gui.tab.apply")))
+        self.tabs.setTabText(self.TAB_VERIFY, qt_escape_amp(tr("gui.tab.verify")))
+        self.tabs.setTabText(self.TAB_MONITOR, qt_escape_amp(tr("gui.tab.monitor")))
 
         self.dashboard_tab.retranslate_ui()
         self.editor_tab.retranslate_ui()
@@ -304,6 +316,8 @@ class MainWindow(QMainWindow):
 
         self.apply_tab.state_changed.connect(self.refresh_system_status)
         self.apply_tab.status_message.connect(self._set_status)
+        self.apply_tab.quiesce_gpu_requested.connect(self._on_quiesce_gpu_for_flash)
+        self.apply_tab.resume_gpu_requested.connect(self._on_resume_gpu_after_flash)
 
         self.verify_tab.rollback_requested.connect(self._on_rollback_from_verify)
         self.verify_tab.status_message.connect(self._set_status)
@@ -441,13 +455,44 @@ class MainWindow(QMainWindow):
         self.tabs.setCurrentIndex(self.TAB_APPLY)
         self.apply_tab.trigger_unload()
 
+    def _get_nvflash_executable(self) -> Path | None:
+        return find_nvflash_executable(
+            configured_path=self.dashboard_tab._configured_nvflash_path,
+            workspace_root=self.workspace_root,
+        )
+
+    def _on_quiesce_gpu_for_flash(self) -> None:
+        self._monitor_was_running_before_quiesce = not self.monitor_tab._paused
+        self.dashboard_tab.set_flash_busy(True)
+        self.monitor_tab.shutdown()
+        if not self.dry_run:
+            try:
+                unload_nvapi()
+            except Exception:
+                pass
+
+    def _on_resume_gpu_after_flash(self) -> None:
+        self.dashboard_tab.set_flash_busy(False)
+        if self._monitor_was_running_before_quiesce and not self._closed:
+            self._monitor_was_running_before_quiesce = False
+            self.monitor_tab.start_monitoring()
+
     def _on_tab_changed(self, index: int) -> None:
         if index != self.TAB_MONITOR:
             self.monitor_tab.pause_monitoring()
 
     def closeEvent(self, event) -> None:  # noqa: N802
+        if self.apply_tab.is_flash_in_flight:
+            event.ignore()
+            QMessageBox.warning(
+                self,
+                tr("gui.window.flash_close_block_title"),
+                tr("gui.window.flash_close_block_msg"),
+            )
+            return
         self._closed = True
         if self._init_timer is not None:
             self._init_timer.stop()
+        self.apply_tab.shutdown()
         self.monitor_tab.shutdown()
         super().closeEvent(event)

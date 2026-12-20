@@ -10,6 +10,7 @@ from typing import Sequence
 
 from .gpu_probe import is_admin as _is_admin
 from .i18n import tr
+from .paths import is_frozen
 
 _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -27,7 +28,7 @@ def relaunch_as_admin(args: Sequence[str] | None = None) -> bool:
     if os.name != "nt":
         return False
     cmd_args = list(args) if args is not None else sys.argv[1:]
-    if getattr(sys, "frozen", False):
+    if is_frozen():
         exe = sys.executable
         params = subprocess.list2cmdline(cmd_args)
     else:

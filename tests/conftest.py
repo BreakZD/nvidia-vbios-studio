@@ -13,10 +13,13 @@ if str(ROOT) not in sys.path:
 
 
 @pytest.fixture(autouse=True)
-def _reset_language() -> None:
-    """Keep tests isolated on the default English language."""
-    from nv_vbios_studio.i18n import set_language
+def _reset_language(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep tests isolated on the default English language (ignore persisted settings.json)."""
+    from nv_vbios_studio import i18n
 
-    set_language("en", persist=False)
+    monkeypatch.setattr(i18n, "load_saved_language", lambda settings_path=None: "en")
+    if "nv_vbios_studio.gui.main_window" in sys.modules:
+        monkeypatch.setattr(sys.modules["nv_vbios_studio.gui.main_window"], "load_saved_language", lambda settings_path=None: "en")
+    i18n.set_language("en", persist=False)
     yield
-    set_language("en", persist=False)
+    i18n.set_language("en", persist=False)

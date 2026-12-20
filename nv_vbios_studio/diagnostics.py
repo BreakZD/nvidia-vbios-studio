@@ -56,14 +56,17 @@ def save_pending_verification(
 def load_pending_verification(
     path: str | Path = DEFAULT_PENDING_PATH,
 ) -> PendingVerification | None:
-    """Load persisted ``PendingVerification`` if present, otherwise return None."""
+    """Load persisted ``PendingVerification`` if present and valid, otherwise return None."""
     p = Path(path)
     if not p.is_file():
         return None
-    data = json.loads(p.read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return None
+        return PendingVerification.from_dict(data)
+    except (OSError, json.JSONDecodeError, TypeError, ValueError, KeyError):
         return None
-    return PendingVerification.from_dict(data)
 
 
 def clear_pending_verification(path: str | Path = DEFAULT_PENDING_PATH) -> bool:
@@ -328,8 +331,27 @@ class PostRebootDiagnostics:
             f"EnableGpuFirmware: {reg_status['enable_gpu_firmware']}",
             tr("diag.check2.ev_override", keys=reg_status["rom_override_keys"] or tr("diag.check2.none")),
         ]
+        is_spi_action = pending.action in ("spi_flash", "spi_flash_failed")
+        spi_notes_summary = ""
+        spi_notes_log_path = ""
+        if is_spi_action and pending.notes:
+            try:
+                parsed_notes = json.loads(pending.notes)
+            except json.JSONDecodeError:
+                spi_notes_summary = pending.notes.strip()
+            else:
+                if isinstance(parsed_notes, dict):
+                    spi_notes_summary = str(parsed_notes.get("summary") or "").strip()
+                    spi_notes_log_path = str(parsed_notes.get("log_path") or "").strip()
+                else:
+                    spi_notes_summary = pending.notes.strip()
+
         reg_ok = True
-        if pending.action == "load":
+        reg_check_status = "pass"
+        if is_spi_action:
+            reg_check_status = "skip"
+            reg_summary = "Direct SPI flash mode does not modify the registry vbios override key."
+        elif pending.action == "load":
             if not reg_status["vbios_present"]:
                 reg_ok = False
                 root_causes.append(tr("diag.check2.rc_missing"))
@@ -359,7 +381,7 @@ class PostRebootDiagnostics:
             DiagnosticCheck(
                 id="registry_integrity",
                 title=tr("diag.check2.title"),
-                status="pass" if reg_ok else "fail",
+                status=reg_check_status if reg_ok else "fail",
                 summary=reg_summary,
                 evidence=ev2,
             )
@@ -440,7 +462,10 @@ class PostRebootDiagnostics:
             if nv_info.get("pci_id"):
                 ev4.append(f"NvAPI PCI ID: {nv_info['pci_id']} (Bus ID={nv_info.get('bus_id')})")
 
-            if pending.action == "load":
+            if is_spi_action:
+                vbios_match = True
+                vbios_summary = tr("diag.check4.sum_read_ok")
+            elif pending.action == "load":
                 if expected_chain_bytes is not None:
                     cmp_len = min(len(running_bytes), len(expected_chain_bytes), NV_GPU_VBIOS_IMAGE_MAX_SIZE)
                     if running_bytes[:cmp_len] == expected_chain_bytes[:cmp_len]:
@@ -588,13 +613,38 @@ class PostRebootDiagnostics:
         )
         evidence_lines.extend(ev6)
 
+        if is_spi_action:
+            if spi_notes_summary:
+                note_line = tr("diag.spi.summary_note", summary=spi_notes_summary)
+                evidence_lines.append(note_line)
+                if pending.action == "spi_flash_failed":
+                    root_causes.append(note_line)
+            if spi_notes_log_path:
+                log_line = tr("diag.spi.log_note", path=spi_notes_log_path)
+                evidence_lines.append(log_line)
+                if pending.action == "spi_flash_failed":
+                    root_causes.append(log_line)
+
         # ------------------------------------------------------------------
         # Overall status & recommendation
         # ------------------------------------------------------------------
-        if not rebooted:
+        if pending.action == "spi_flash_failed":
+            overall = "FAILED"
+            headline = tr("diag.overall.spi_fail_headline")
+            rec = tr("diag.overall.spi_fail_rec")
+        elif not rebooted:
             overall = "REBOOT_REQUIRED"
             headline = tr("diag.overall.reboot_headline")
             rec = tr("diag.overall.reboot_rec")
+        elif pending.action == "spi_flash":
+            if pnp_ok:
+                overall = "VERIFIED"
+                headline = tr("diag.overall.spi_ok_headline")
+                rec = tr("diag.overall.spi_ok_rec")
+            else:
+                overall = "FAILED"
+                headline = tr("diag.overall.spi_fail_headline")
+                rec = tr("diag.overall.spi_fail_rec")
         elif pending.action == "unload":
             if reg_ok and pnp_ok and vbios_match is not False:
                 overall = "UNLOADED"

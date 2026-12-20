@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...gpu_probe import get_battery_status
 from ...i18n import load_setting, save_setting, tr
 from ...models import GpuAdapterInfo
 from ...reboot_manager import is_admin, relaunch_as_admin
@@ -39,11 +40,14 @@ from ..theme import (
     apply_badge_tone,
     extract_vbios_version,
     format_sha,
+    install_wheel_guard,
     make_badge,
     make_banner,
     make_card,
     make_kpi_tile,
     make_kv_row,
+    qt_escape_amp,
+    read_rom_file_safe,
     set_banner_text,
     set_card_title,
     set_kpi_title,
@@ -96,8 +100,8 @@ class DashboardTab(QWidget):
         scroll.setWidgetResizable(True)
         content = QWidget()
         root = QVBoxLayout(content)
-        root.setContentsMargins(16, 14, 16, 14)
-        root.setSpacing(12)
+        root.setContentsMargins(12, 10, 12, 10)
+        root.setSpacing(8)
 
         # Warning banners (hidden until triggered)
         self.fast_startup_banner, self.fast_startup_banner_lbl = make_banner(
@@ -127,6 +131,7 @@ class DashboardTab(QWidget):
 
         self.gpu_combo = QComboBox()
         self.gpu_combo.setMinimumWidth(360)
+        install_wheel_guard(self.gpu_combo)
         self.gpu_combo.currentIndexChanged.connect(self._on_gpu_combo_changed)
         sel_lay.addWidget(self.gpu_combo, 1)
         sel_lay.addStretch(1)
@@ -193,24 +198,27 @@ class DashboardTab(QWidget):
         self.fw_detail.setWordWrap(True)
         self.fast_badge = make_badge(tr("gui.common.checking"), "muted")
         self.admin_badge = make_badge(tr("gui.common.checking"), "muted")
+        self.power_badge = make_badge(tr("gui.common.checking"), "muted")
 
-        self.row_override = make_kv_row(tr("gui.dashboard.kv_override"), self.override_badge)
-        self.row_fw = make_kv_row(tr("gui.dashboard.kv_fw"), self.fw_badge)
-        self.row_fs = make_kv_row(tr("gui.dashboard.kv_fast_startup"), self.fast_badge)
-        self.row_admin = make_kv_row(tr("gui.dashboard.kv_admin"), self.admin_badge)
+        self.row_override = make_kv_row(tr("gui.dashboard.kv_override"), self.override_badge, compact=True)
+        self.row_fw = make_kv_row(tr("gui.dashboard.kv_fw"), self.fw_badge, compact=True)
+        self.row_fs = make_kv_row(tr("gui.dashboard.kv_fast_startup"), self.fast_badge, compact=True)
+        self.row_admin = make_kv_row(tr("gui.dashboard.kv_admin"), self.admin_badge, compact=True)
+        self.row_power = make_kv_row(tr("gui.dashboard.kv_power"), self.power_badge, compact=True)
 
         sys_lay.addWidget(self.row_override)
         sys_lay.addWidget(self.row_fw)
         sys_lay.addWidget(self.fw_detail)
         sys_lay.addWidget(self.row_fs)
         sys_lay.addWidget(self.row_admin)
+        sys_lay.addWidget(self.row_power)
 
         btn_sys = QHBoxLayout()
-        self.refresh_btn = QPushButton(tr("gui.dashboard.refresh_btn"))
+        self.refresh_btn = QPushButton(qt_escape_amp(tr("gui.dashboard.refresh_btn")))
         self.refresh_btn.clicked.connect(self.refresh_requested.emit)
         btn_sys.addWidget(self.refresh_btn)
 
-        self.elevate_btn = QPushButton(tr("gui.dashboard.elevate_btn"))
+        self.elevate_btn = QPushButton(qt_escape_amp(tr("gui.dashboard.elevate_btn")))
         self.elevate_btn.setObjectName("warnButton")
         self.elevate_btn.clicked.connect(self._on_relaunch_admin)
         self.elevate_btn.setVisible(not is_admin())
@@ -281,21 +289,21 @@ class DashboardTab(QWidget):
         act_row = QHBoxLayout()
         act_row.setSpacing(10)
 
-        self.extract_nvapi_btn = QPushButton(tr("gui.dashboard.extract_nvapi_btn"))
+        self.extract_nvapi_btn = QPushButton(qt_escape_amp(tr("gui.dashboard.extract_nvapi_btn")))
         self.extract_nvapi_btn.setObjectName("primaryButton")
         self.extract_nvapi_btn.clicked.connect(self._on_extract_nvapi)
         self.extract_btn = self.extract_nvapi_btn  # backwards-compatible alias
         act_row.addWidget(self.extract_nvapi_btn)
 
-        self.extract_spi_btn = QPushButton(tr("gui.dashboard.extract_spi_btn"))
+        self.extract_spi_btn = QPushButton(qt_escape_amp(tr("gui.dashboard.extract_spi_btn")))
         self.extract_spi_btn.clicked.connect(self._on_extract_spi)
         act_row.addWidget(self.extract_spi_btn)
 
-        self.open_rom_btn = QPushButton(tr("gui.dashboard.open_rom_btn"))
+        self.open_rom_btn = QPushButton(qt_escape_amp(tr("gui.dashboard.open_rom_btn")))
         self.open_rom_btn.clicked.connect(self._on_open_rom_dialog)
         act_row.addWidget(self.open_rom_btn)
 
-        self.open_orig_btn = QPushButton(tr("gui.dashboard.open_orig_btn"))
+        self.open_orig_btn = QPushButton(qt_escape_amp(tr("gui.dashboard.open_orig_btn")))
         orig_path = self.workspace_root / "orig_backup.rom"
         self.open_orig_btn.setVisible(orig_path.is_file())
         self.open_orig_btn.clicked.connect(lambda: self._load_rom_path(orig_path))
@@ -491,8 +499,9 @@ class DashboardTab(QWidget):
         self.fw_detail.setText(tr("gui.dashboard.fw_detail"))
         set_kv_key(self.row_fs, tr("gui.dashboard.kv_fast_startup"))
         set_kv_key(self.row_admin, tr("gui.dashboard.kv_admin"))
-        self.refresh_btn.setText(tr("gui.dashboard.refresh_btn"))
-        self.elevate_btn.setText(tr("gui.dashboard.elevate_btn"))
+        set_kv_key(self.row_power, tr("gui.dashboard.kv_power"))
+        self.refresh_btn.setText(qt_escape_amp(tr("gui.dashboard.refresh_btn")))
+        self.elevate_btn.setText(qt_escape_amp(tr("gui.dashboard.elevate_btn")))
 
         set_card_title(self.compat_card, tr("gui.dashboard.compat_card"))
         self.compat_extract_lbl.setText(tr("gui.dashboard.compat_extract"))
@@ -507,18 +516,18 @@ class DashboardTab(QWidget):
         set_kpi_title(self.tile_tmp, tr("gui.dashboard.kpi_temp"))
 
         set_card_title(self.act_card, tr("gui.dashboard.act_card"))
-        self.extract_nvapi_btn.setText(tr("gui.dashboard.extract_nvapi_btn"))
-        self.extract_spi_btn.setText(tr("gui.dashboard.extract_spi_btn"))
-        self.open_rom_btn.setText(tr("gui.dashboard.open_rom_btn"))
-        self.open_orig_btn.setText(tr("gui.dashboard.open_orig_btn"))
+        self.extract_nvapi_btn.setText(qt_escape_amp(tr("gui.dashboard.extract_nvapi_btn")))
+        self.extract_spi_btn.setText(qt_escape_amp(tr("gui.dashboard.extract_spi_btn")))
+        self.open_rom_btn.setText(qt_escape_amp(tr("gui.dashboard.open_rom_btn")))
+        self.open_orig_btn.setText(qt_escape_amp(tr("gui.dashboard.open_orig_btn")))
         self.nvflash_lbl.setText(tr("gui.dashboard.nvflash_path_lbl"))
-        self.nvflash_browse_btn.setText(tr("gui.dashboard.nvflash_browse_btn"))
+        self.nvflash_browse_btn.setText(qt_escape_amp(tr("gui.dashboard.nvflash_browse_btn")))
         self._refresh_nvflash_label()
         self.note_lbl.setText(tr("gui.dashboard.extract_note"))
 
         set_card_title(self.vault_card, tr("gui.dashboard.vault_card"))
         self._apply_vault_headers()
-        self.vault_refresh_btn.setText(tr("gui.dashboard.vault_refresh_btn"))
+        self.vault_refresh_btn.setText(qt_escape_amp(tr("gui.dashboard.vault_refresh_btn")))
 
         self.update_state(self._gpu, self._reg_status)
         self.refresh_backup_vault()
@@ -633,6 +642,9 @@ class DashboardTab(QWidget):
         else:
             apply_badge_tone(self.admin_badge, "amber", tr("gui.dashboard.admin_no"))
             self.elevate_btn.setVisible(True)
+
+        # AC / Battery power status
+        self._refresh_power_badge()
 
         # Live power strip
         na = tr("gui.common.na")
@@ -820,6 +832,25 @@ class DashboardTab(QWidget):
         if path_str:
             self._load_rom_path(Path(path_str))
 
+    def _refresh_power_badge(self) -> None:
+        batt = get_battery_status()
+        if not batt.get("present"):
+            apply_badge_tone(self.power_badge, "green", tr("gui.common.power_desktop"))
+        elif batt.get("power_plugged") is True:
+            apply_badge_tone(self.power_badge, "green", tr("gui.common.power_ac"))
+        else:
+            pct = float(batt.get("percent") or 0.0)
+            if pct < 20.0:
+                apply_badge_tone(self.power_badge, "red", tr("gui.common.power_battery_low", pct=pct))
+            else:
+                apply_badge_tone(self.power_badge, "amber", tr("gui.common.power_battery", pct=pct))
+
+    def set_flash_busy(self, busy: bool) -> None:
+        self.gpu_combo.setEnabled(not busy)
+        self.extract_nvapi_btn.setEnabled(not busy)
+        self.extract_spi_btn.setEnabled(not busy)
+        self.refresh_btn.setEnabled(not busy)
+
     def _load_rom_path(self, path: Path) -> None:
         if not path.is_file():
             QMessageBox.warning(
@@ -828,10 +859,9 @@ class DashboardTab(QWidget):
                 tr("gui.common.file_not_found_msg", path=path),
             )
             return
-        try:
-            raw = path.read_bytes()
-        except OSError as exc:
-            QMessageBox.critical(self, tr("gui.common.read_failed_title"), str(exc))
+        raw, err = read_rom_file_safe(path)
+        if raw is None:
+            QMessageBox.critical(self, tr("gui.common.read_failed_title"), err or str(path))
             return
         self.rom_loaded.emit(str(path), raw)
         self.status_message.emit(tr("gui.dashboard.status_rom_loaded", name=path.name, size=len(raw)))

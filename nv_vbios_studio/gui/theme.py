@@ -7,8 +7,10 @@ import re
 from pathlib import Path
 from typing import Iterable
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
+    QCheckBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -18,6 +20,9 @@ from PySide6.QtWidgets import (
 )
 
 from ..i18n import tr
+from ..paths import get_resource_dir, get_writable_data_dir
+
+MAX_ROM_SIZE_BYTES = 16 * 1024 * 1024
 
 COLORS = {
     "bg": "#111418",
@@ -339,6 +344,35 @@ QCheckBox::indicator:checked {{
     border-color: {COLORS['accent']};
 }}
 
+QRadioButton {{
+    spacing: 8px;
+    font-size: 12px;
+    color: {COLORS['text']};
+}}
+
+QRadioButton:disabled {{
+    color: {COLORS['subtle']};
+}}
+
+QRadioButton::indicator {{
+    width: 16px;
+    height: 16px;
+    border-radius: 8px;
+    border: 1px solid {COLORS['border_strong']};
+    background-color: {COLORS['bg']};
+}}
+
+QRadioButton::indicator:checked {{
+    background-color: {COLORS['accent']};
+    border: 3px solid {COLORS['bg']};
+    outline: 1px solid {COLORS['accent']};
+}}
+
+QRadioButton::indicator:disabled {{
+    background-color: {COLORS['card']};
+    border-color: {COLORS['border']};
+}}
+
 QProgressBar {{
     background-color: {COLORS['bg']};
     border: 1px solid {COLORS['border']};
@@ -447,13 +481,22 @@ def apply_badge_tone(label: QLabel, tone: str, text: str | None = None) -> None:
     )
 
 
-def make_card(title: str | None = None, elevated: bool = False) -> tuple[QFrame, QVBoxLayout]:
+def make_card(
+    title: str | None = None,
+    elevated: bool = False,
+    *,
+    compact: bool = False,
+) -> tuple[QFrame, QVBoxLayout]:
     """Create a dark card container frame with an inner QVBoxLayout."""
     frame = QFrame()
     frame.setObjectName("cardElevated" if elevated else "card")
     layout = QVBoxLayout(frame)
-    layout.setContentsMargins(14, 12, 14, 12)
-    layout.setSpacing(8)
+    if compact:
+        layout.setContentsMargins(10, 8, 10, 8)
+        layout.setSpacing(5)
+    else:
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(6)
     if title:
         title_lbl = QLabel(title)
         title_lbl.setObjectName("cardTitle")
@@ -461,42 +504,63 @@ def make_card(title: str | None = None, elevated: bool = False) -> tuple[QFrame,
     return frame, layout
 
 
-def make_banner(text: str, tone: str = "info", title: str | None = None) -> tuple[QFrame, QLabel]:
+def make_banner(
+    text: str,
+    tone: str = "info",
+    title: str | None = None,
+    *,
+    compact: bool = False,
+) -> tuple[QFrame, QLabel]:
     """Create a colored callout banner for warnings, tips, or status summaries."""
     frame = QFrame()
     frame.setObjectName(_BANNER_OBJECT_NAMES.get(tone, "bannerNeutral"))
     layout = QVBoxLayout(frame)
-    layout.setContentsMargins(12, 9, 12, 9)
-    layout.setSpacing(3)
+    if compact:
+        layout.setContentsMargins(10, 6, 10, 6)
+        layout.setSpacing(2)
+    else:
+        layout.setContentsMargins(12, 8, 12, 8)
+        layout.setSpacing(3)
     if title:
         t_lbl = QLabel(title)
-        t_lbl.setStyleSheet("font-size: 12px; font-weight: 700;")
+        t_lbl.setStyleSheet("font-size: 11px; font-weight: 700;" if compact else "font-size: 12px; font-weight: 700;")
         t_lbl.setWordWrap(True)
         layout.addWidget(t_lbl)
     msg_lbl = QLabel(text)
-    msg_lbl.setStyleSheet("font-size: 12px;")
+    msg_lbl.setStyleSheet("font-size: 11px;" if compact else "font-size: 12px;")
     msg_lbl.setWordWrap(True)
     msg_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
     layout.addWidget(msg_lbl)
     return frame, msg_lbl
 
 
-def make_kv_row(key_text: str, value_widget: QWidget | str, mono: bool = False) -> QWidget:
+def make_kv_row(
+    key_text: str,
+    value_widget: QWidget | str,
+    mono: bool = False,
+    *,
+    key_width: int = 125,
+    compact: bool = False,
+) -> QWidget:
     """Create a compact horizontal key-value row."""
     row = QWidget()
     h = QHBoxLayout(row)
-    h.setContentsMargins(0, 1, 0, 1)
-    h.setSpacing(10)
+    h.setContentsMargins(0, 0 if compact else 1, 0, 0 if compact else 1)
+    h.setSpacing(8 if compact else 10)
     k = QLabel(key_text)
     k.setObjectName("mutedLabel")
-    k.setMinimumWidth(125)
-    h.addWidget(k)
+    k.setMinimumWidth(key_width)
+    if compact:
+        k.setStyleSheet(f"color: {COLORS['muted']}; font-size: 11px;")
+    h.addWidget(k, 0, Qt.AlignmentFlag.AlignTop if compact else Qt.AlignmentFlag.AlignVCenter)
     if isinstance(value_widget, str):
         v = QLabel(value_widget)
         v.setWordWrap(True)
         v.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         if mono:
             v.setObjectName("monoLabel")
+        elif compact:
+            v.setStyleSheet("font-size: 11px;")
         h.addWidget(v, 1)
     else:
         h.addWidget(value_widget, 1)
@@ -610,6 +674,23 @@ def set_kv_key(row: QWidget, text: str) -> None:
         lbl.setText(text)
 
 
+def qt_escape_amp(text: str) -> str:
+    """Escape literal '&' so Qt does not swallow it as a mnemonic shortcut."""
+    return text.replace("&", "&&")
+
+
+def get_app_icon() -> QIcon:
+    """Return the bundled multi-resolution app icon (empty QIcon if assets are missing)."""
+    assets = get_resource_dir() / "nv_vbios_studio" / "assets"
+    for name in ("app_icon.ico", "app_icon.png"):
+        candidate = assets / name
+        if candidate.is_file():
+            icon = QIcon(str(candidate))
+            if not icon.isNull():
+                return icon
+    return QIcon()
+
+
 def set_banner_text(frame: QFrame, text: str, title: str | None = None) -> None:
     """Update title/body labels inside a banner created by ``make_banner``."""
     lay = frame.layout()
@@ -643,6 +724,94 @@ def join_lines(items: Iterable[str]) -> str:
     return "\n".join(items)
 
 
+class _WheelGuardFilter(QObject):
+    """Ignore wheel events on unfocused spinboxes/comboboxes so scrolling never mutates values."""
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        if event.type() == QEvent.Type.Wheel and isinstance(watched, QWidget) and not watched.hasFocus():
+            event.ignore()
+            return True
+        return super().eventFilter(watched, event)
+
+
+def install_wheel_guard(widget: QWidget) -> None:
+    """Prevent accidental mouse-wheel value changes when `widget` lacks keyboard focus."""
+    widget.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+    filt = _WheelGuardFilter(widget)
+    widget.installEventFilter(filt)
+    # Keep filter referenced on the widget for its lifetime.
+    widget._wheel_guard_filter = filt  # type: ignore[attr-defined]
+
+
+class WrappedCheckBox(QWidget):
+    """Checkbox paired with a clickable word-wrapped QLabel (QCheckBox-compatible API)."""
+
+    toggled = Signal(bool)
+
+    def __init__(
+        self,
+        text: str,
+        parent: QWidget | None = None,
+        *,
+        bold: bool = False,
+        font_size: int = 12,
+    ) -> None:
+        super().__init__(parent)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 2, 0, 2)
+        lay.setSpacing(8)
+
+        self._box = QCheckBox()
+        self._box.toggled.connect(self.toggled.emit)
+        lay.addWidget(self._box, 0, Qt.AlignmentFlag.AlignTop)
+
+        self._label = QLabel(text)
+        self._label.setWordWrap(True)
+        self._label.setTextFormat(Qt.TextFormat.PlainText)
+        weight = "700" if bold else "400"
+        self._label.setStyleSheet(f"font-size: {font_size}px; font-weight: {weight}; padding-top: 1px;")
+        lay.addWidget(self._label, 1)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if self.isEnabled() and event.button() == Qt.MouseButton.LeftButton:
+            if not self._box.geometry().contains(event.position().toPoint()):
+                self._box.toggle()
+        super().mouseReleaseEvent(event)
+
+    def isChecked(self) -> bool:  # noqa: N802
+        return self._box.isChecked()
+
+    def setChecked(self, checked: bool) -> None:  # noqa: N802
+        self._box.setChecked(bool(checked))
+
+    def text(self) -> str:
+        return self._label.text()
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        self._label.setText(text)
+
+    def setEnabled(self, enabled: bool) -> None:  # noqa: N802
+        super().setEnabled(enabled)
+        self._box.setEnabled(enabled)
+        self._label.setEnabled(enabled)
+
+
+def read_rom_file_safe(path: Path) -> tuple[bytes | None, str | None]:
+    """Validate and read a ROM file safely (exists, regular file, 1..16 MiB)."""
+    try:
+        if not path.is_file():
+            return None, tr("gui.common.rom_not_file", path=str(path))
+        size = path.stat().st_size
+        if size <= 0:
+            return None, tr("gui.common.rom_empty")
+        if size > MAX_ROM_SIZE_BYTES:
+            return None, tr("gui.common.rom_too_large", size=size)
+        return path.read_bytes(), None
+    except OSError as exc:
+        return None, str(exc)
+
+
 def default_workspace_root() -> Path:
-    """Return workspace root directory (parent of nv_vbios_studio package)."""
-    return Path(__file__).resolve().parent.parent.parent
+    """Return writable workspace root directory (falls back to AppData if read-only)."""
+    return get_writable_data_dir()

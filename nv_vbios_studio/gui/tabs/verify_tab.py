@@ -32,6 +32,7 @@ from ..theme import (
     make_badge,
     make_banner,
     make_card,
+    qt_escape_amp,
     set_card_title,
 )
 
@@ -76,14 +77,15 @@ class VerifyTab(QWidget):
         scroll.setWidgetResizable(True)
         content = QWidget()
         root = QVBoxLayout(content)
-        root.setContentsMargins(16, 14, 16, 14)
-        root.setSpacing(12)
+        root.setContentsMargins(12, 10, 12, 10)
+        root.setSpacing(8)
 
         # Overall status banner
         self.overall_frame, self.overall_lbl = make_banner(
             tr("gui.verify.overall_init_msg"),
             tone="neutral",
             title=tr("gui.verify.overall_init_title"),
+            compact=True,
         )
         labels = self.overall_frame.findChildren(QLabel)
         self.overall_title_lbl = labels[0] if labels else self.overall_lbl
@@ -91,18 +93,18 @@ class VerifyTab(QWidget):
 
         # Action toolbar
         act_row = QHBoxLayout()
-        act_row.setSpacing(10)
-        self.verify_btn = QPushButton(tr("gui.verify.verify_btn"))
+        act_row.setSpacing(8)
+        self.verify_btn = QPushButton(qt_escape_amp(tr("gui.verify.verify_btn")))
         self.verify_btn.setObjectName("primaryButton")
         self.verify_btn.clicked.connect(self.run_verification)
         act_row.addWidget(self.verify_btn)
 
-        self.rollback_btn = QPushButton(tr("gui.verify.rollback_btn"))
+        self.rollback_btn = QPushButton(qt_escape_amp(tr("gui.verify.rollback_btn")))
         self.rollback_btn.setObjectName("dangerButton")
         self.rollback_btn.clicked.connect(self.rollback_requested.emit)
         act_row.addWidget(self.rollback_btn)
 
-        self.export_btn = QPushButton(tr("gui.verify.export_btn"))
+        self.export_btn = QPushButton(qt_escape_amp(tr("gui.verify.export_btn")))
         self.export_btn.setEnabled(False)
         self.export_btn.clicked.connect(self._on_export_json)
         act_row.addWidget(self.export_btn)
@@ -140,8 +142,11 @@ class VerifyTab(QWidget):
             self._check_cards.append((t_lbl, badge, sum_lbl, ev_lbl))
         root.addLayout(grid)
 
-        # Before vs After Power Table
-        self.pwr_card, pwr_lay = make_card(tr("gui.verify.pwr_card"))
+        # Side-by-side Before vs After Power Table & Root Cause panel
+        mid_row = QHBoxLayout()
+        mid_row.setSpacing(10)
+
+        self.pwr_card, pwr_lay = make_card(tr("gui.verify.pwr_card"), compact=True)
         self.pwr_table = QTableWidget(3, 4)
         self._apply_pwr_headers()
         ph = self.pwr_table.horizontalHeader()
@@ -153,24 +158,24 @@ class VerifyTab(QWidget):
             self.pwr_table.setItem(r, 0, QTableWidgetItem(name))
             for c in (1, 2, 3):
                 self.pwr_table.setItem(r, c, QTableWidgetItem("-"))
-        self.pwr_table.setMinimumHeight(134)
+        self.pwr_table.setMinimumHeight(124)
         pwr_lay.addWidget(self.pwr_table)
-        root.addWidget(self.pwr_card)
+        mid_row.addWidget(self.pwr_card, 1)
 
-        # Root cause & recommendation panel
-        self.rc_card, rc_lay = make_card(tr("gui.verify.rc_card"))
+        self.rc_card, rc_lay = make_card(tr("gui.verify.rc_card"), compact=True)
         self.rc_text = QPlainTextEdit()
         self.rc_text.setReadOnly(True)
-        self.rc_text.setMinimumHeight(130)
+        self.rc_text.setMinimumHeight(124)
         self.rc_text.setPlaceholderText(tr("gui.verify.rc_placeholder"))
         rc_lay.addWidget(self.rc_text)
-        root.addWidget(self.rc_card)
+        mid_row.addWidget(self.rc_card, 1)
+        root.addLayout(mid_row)
 
         # Evidence & Event log viewer
-        self.ev_card, ev_lay = make_card(tr("gui.verify.ev_card"))
+        self.ev_card, ev_lay = make_card(tr("gui.verify.ev_card"), compact=True)
         self.ev_text = QPlainTextEdit()
         self.ev_text.setReadOnly(True)
-        self.ev_text.setMinimumHeight(140)
+        self.ev_text.setMinimumHeight(120)
         ev_lay.addWidget(self.ev_text)
         root.addWidget(self.ev_card, 1)
 

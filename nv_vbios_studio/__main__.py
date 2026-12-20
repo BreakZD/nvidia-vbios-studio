@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import inspect
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -232,13 +233,28 @@ def main(argv: list[str] | None = None) -> int:
             nvflash_path=args.nvflash_path,
         )
 
+    os.environ.setdefault("QT_OPENGL", "software")
+    os.environ.setdefault("QSG_RHI_BACKEND", "software")
+
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("NVIDIAVBIOSStudio.App.1")
+        except Exception:
+            pass
+
     from PySide6.QtWidgets import QApplication
 
     from .gui.main_window import MainWindow
+    from .gui.theme import get_app_icon
 
     app = QApplication(sys.argv)
     app.setApplicationName("NVIDIA VBIOS Studio")
     app.setApplicationVersion(__version__)
+    app_icon = get_app_icon()
+    if not app_icon.isNull():
+        app.setWindowIcon(app_icon)
 
     win_kwargs: dict[str, Any] = {
         "post_reboot_verify": args.post_reboot_verify,

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "1.0.0"
+__version__ = "0.5"
 
 from .i18n import get_language, set_language, tr
 from .models import (

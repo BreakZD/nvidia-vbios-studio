@@ -85,6 +85,19 @@ def get_boot_time() -> float:
     return float(psutil.boot_time())
 
 
+def get_battery_status() -> dict[str, Any]:
+    """Return read-only AC/battery status via psutil without raising."""
+    try:
+        batt = psutil.sensors_battery()
+    except Exception:
+        return {"present": False, "percent": None, "power_plugged": None}
+    if batt is None:
+        return {"present": False, "percent": None, "power_plugged": None}
+    pct = float(batt.percent) if batt.percent is not None else None
+    plugged = bool(batt.power_plugged) if batt.power_plugged is not None else None
+    return {"present": True, "percent": pct, "power_plugged": plugged}
+
+
 def is_fast_startup_enabled() -> bool | None:
     """Read-only check of Windows Fast Startup (HiberbootEnabled)."""
     if os.name != "nt":
@@ -409,17 +422,20 @@ def poll_telemetry(gpu_index: int = 0) -> TelemetrySample:
         "clocks_throttle_reasons.active",
         "pstate",
     ]
-    res = _run_readonly(
-        [
-            "nvidia-smi",
-            "-i",
-            str(gpu_index),
-            f"--query-gpu={','.join(fields)}",
-            "--format=csv,noheader,nounits",
-        ],
-        timeout=5.0,
-    )
     now = time.time()
+    try:
+        res = _run_readonly(
+            [
+                "nvidia-smi",
+                "-i",
+                str(gpu_index),
+                f"--query-gpu={','.join(fields)}",
+                "--format=csv,noheader,nounits",
+            ],
+            timeout=5.0,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return TelemetrySample(timestamp=now)
     if res.returncode != 0 or not res.stdout.strip():
         return TelemetrySample(timestamp=now)
     parts = [p.strip() for p in res.stdout.splitlines()[0].split(",")]

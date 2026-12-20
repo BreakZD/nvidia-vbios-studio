@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nvidia-vbios-studio"
-version = "1.0.0"
+version = "0.5"
 description = "Flashless NVIDIA VBIOS Studio: universal ROM extraction (GTX 10 -> RTX 60+), GB20x editor, Windows registry override loader & post-reboot diagnostics"
 readme = "README.md"
 requires-python = ">=3.11"

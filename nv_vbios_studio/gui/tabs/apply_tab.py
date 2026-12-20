@@ -5,13 +5,15 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import os
-import sys
+import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
-from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtCore import QObject, Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QApplication,
+    QButtonGroup,
     QCheckBox,
     QFileDialog,
     QGridLayout,
@@ -20,6 +22,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QRadioButton,
     QScrollArea,
     QVBoxLayout,
     QWidget,
@@ -29,10 +32,18 @@ from ...diagnostics import (
     RunOnceBackend,
     save_pending_verification,
 )
+from ...flash_manager import (
+    SpiFlashResult,
+    build_nvflash_official_command,
+    detect_gpu_locking_processes,
+    execute_official_spi_flash,
+)
 from ...gb20x_editor import verify_integrity
-from ...gpu_probe import get_boot_time, is_admin
+from ...gpu_probe import get_battery_status, get_boot_time, is_admin
 from ...i18n import tr
 from ...models import GpuAdapterInfo, PendingVerification, PreFlightCheck
+from ...nvapi_bridge import unload_nvapi
+from ...paths import build_self_launch_command
 from ...registry_loader import VbiosRegistryLoader, generate_emergency_recovery
 from ...rom_chain import (
     Chain,
@@ -42,7 +53,14 @@ from ...rom_chain import (
     get_family_capabilities,
     inspect_rom_universal,
 )
-from ..dialogs import ApplyConfirmationDialog, RebootCountdownDialog, UnloadConfirmationDialog
+from ...rom_extractor import find_nvflash_executable
+from ...rom_signature import SignatureAnalysis, analyze_rom_signature
+from ..dialogs import (
+    ApplyConfirmationDialog,
+    RebootCountdownDialog,
+    SpiFlashConfirmationDialog,
+    UnloadConfirmationDialog,
+)
 from ..theme import (
     COLORS,
     apply_badge_tone,
@@ -51,6 +69,8 @@ from ..theme import (
     make_banner,
     make_card,
     make_kv_row,
+    qt_escape_amp,
+    read_rom_file_safe,
     set_banner_text,
     set_card_title,
     set_kv_key,
@@ -62,11 +82,77 @@ def _now_iso() -> str:
     return dt.datetime.now(dt.timezone.utc).astimezone().isoformat(timespec="seconds")
 
 
+class _SpiFlashWorker(QObject):
+    """Background worker streaming official nvflash64 SPI flash output safely off the GUI thread."""
+
+    log_line = Signal(str)
+    finished = Signal(object)
+
+    def __init__(
+        self,
+        *,
+        gpu: GpuAdapterInfo,
+        rom_path: Path,
+        rom_bytes: bytes,
+        signature: SignatureAnalysis,
+        nvflash_exe: Path,
+        backups_dir: Path,
+        state_dir: Path,
+        runonce_backend: RunOnceBackend,
+        runonce_cmd: str,
+        dry_run: bool,
+    ) -> None:
+        super().__init__()
+        self._gpu = gpu
+        self._rom_path = rom_path
+        self._rom_bytes = rom_bytes
+        self._signature = signature
+        self._nvflash_exe = nvflash_exe
+        self._backups_dir = backups_dir
+        self._state_dir = state_dir
+        self._runonce_backend = runonce_backend
+        self._runonce_cmd = runonce_cmd
+        self._dry_run = dry_run
+
+    def run(self) -> None:
+        try:
+            result = execute_official_spi_flash(
+                self._gpu,
+                self._rom_path,
+                self._rom_bytes,
+                self._signature,
+                self._nvflash_exe,
+                backups_dir=self._backups_dir,
+                state_dir=self._state_dir,
+                runonce_backend=self._runonce_backend,
+                runonce_cmd=self._runonce_cmd,
+                dry_run=self._dry_run,
+                line_callback=self.log_line.emit,
+            )
+        except Exception as exc:
+            result = SpiFlashResult(
+                ok=False,
+                dry_run=self._dry_run,
+                error_code="unexpected_error",
+                summary=str(exc),
+                log_path=None,
+                backup_path=None,
+                recovery=None,
+                needs_reboot=False,
+                output_lines=[str(exc)],
+                pending_state_path=None,
+                runonce_registered=False,
+            )
+        self.finished.emit(result)
+
+
 class ApplyTab(QWidget):
-    """Flashless VBIOS registry override staging, 7-point pre-flight validation, apply & rollback."""
+    """Flashless VBIOS registry override staging, official SPI flash mode, pre-flight validation & rollback."""
 
     state_changed = Signal()
     status_message = Signal(str)
+    quiesce_gpu_requested = Signal()
+    resume_gpu_requested = Signal()
 
     _PREFLIGHT_TITLE_KEYS = (
         "gui.apply.pf1_title",
@@ -85,10 +171,12 @@ class ApplyTab(QWidget):
         loader: VbiosRegistryLoader,
         runonce: RunOnceBackend,
         dry_run: bool = False,
+        nvflash_path_getter: Callable[[], Path | None] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.workspace_root = workspace_root
+        self.backups_dir = workspace_root / "backups"
         self.recovery_dir = workspace_root / "recovery"
         self.state_dir = workspace_root / "state"
         self.pending_path = self.state_dir / "pending_verification.json"
@@ -96,6 +184,7 @@ class ApplyTab(QWidget):
         self.loader = loader
         self.runonce = runonce
         self.dry_run = dry_run
+        self._nvflash_path_getter = nvflash_path_getter
 
         self._gpu: GpuAdapterInfo | None = None
         self._reg_status: dict[str, Any] = {}
@@ -104,11 +193,16 @@ class ApplyTab(QWidget):
         self._rom_meta: dict[str, Any] = {}
         self._chain: Chain | None = None
         self._chain_error: str | None = None
+        self._signature: SignatureAnalysis | None = None
         self._target_family: str | None = None
         self._target_gen_label: str | None = None
         self._preflight_results: list[PreFlightCheck] = []
         self._preflight_widgets: list[tuple[QLabel, QLabel, QLabel]] = []
         self._dry_run_banner = None
+        self._flash_thread: QThread | None = None
+        self._flash_worker: _SpiFlashWorker | None = None
+        self._flash_in_flight: bool = False
+        self._flash_auto_reboot: bool = True
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -119,26 +213,35 @@ class ApplyTab(QWidget):
         scroll.setWidgetResizable(True)
         content = QWidget()
         root = QVBoxLayout(content)
-        root.setContentsMargins(16, 14, 16, 14)
-        root.setSpacing(12)
+        root.setContentsMargins(12, 10, 12, 10)
+        root.setSpacing(8)
 
         if self.dry_run:
             self._dry_run_banner, _ = make_banner(
                 tr("gui.apply.dry_run_msg"),
                 tone="info",
                 title=tr("gui.apply.dry_run_title"),
+                compact=True,
             )
             root.addWidget(self._dry_run_banner)
 
+        # Compact 2-column upper layout so action buttons & console are immediately visible
+        upper_cols = QHBoxLayout()
+        upper_cols.setSpacing(10)
+        left_col = QVBoxLayout()
+        left_col.setSpacing(8)
+        right_col = QVBoxLayout()
+        right_col.setSpacing(8)
+
         # Target ROM & Extracted Chain Card
-        self.tgt_card, tgt_lay = make_card(tr("gui.apply.target_card"))
+        self.tgt_card, tgt_lay = make_card(tr("gui.apply.target_card"), compact=True)
         top_btn = QHBoxLayout()
-        self.pick_rom_btn = QPushButton(tr("gui.apply.pick_rom_btn"))
+        self.pick_rom_btn = QPushButton(qt_escape_amp(tr("gui.apply.pick_rom_btn")))
         self.pick_rom_btn.clicked.connect(self._on_pick_rom)
         top_btn.addWidget(self.pick_rom_btn)
 
         edited = self.workspace_root / "orig_backup-edited.rom"
-        self.pick_edited_btn = QPushButton(tr("gui.apply.pick_edited_btn"))
+        self.pick_edited_btn = QPushButton(qt_escape_amp(tr("gui.apply.pick_edited_btn")))
         self.pick_edited_btn.setVisible(edited.is_file())
         self.pick_edited_btn.clicked.connect(lambda: self._load_rom_path(edited))
         top_btn.addWidget(self.pick_edited_btn)
@@ -162,39 +265,98 @@ class ApplyTab(QWidget):
         self.chain_sha_lbl.setWordWrap(True)
         self.chain_sha_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.fw_policy_lbl = QLabel(tr("gui.apply.fw_policy_text"))
-        self.fw_policy_lbl.setStyleSheet(f"color: {COLORS['cyan']}; font-weight: 600;")
+        self.fw_policy_lbl.setStyleSheet(f"color: {COLORS['cyan']}; font-size: 11px; font-weight: 600;")
         self.fw_policy_lbl.setWordWrap(True)
 
-        self.row_target = make_kv_row(tr("gui.apply.kv_target"), self.target_file_lbl)
-        self.row_ver = make_kv_row(tr("gui.apply.kv_ver"), self.target_ver_lbl)
-        self.row_chain = make_kv_row(tr("gui.apply.kv_chain"), self.chain_range_lbl)
-        self.row_sha = make_kv_row(tr("gui.apply.kv_sha"), self.chain_sha_lbl)
-        self.row_fw_policy = make_kv_row(tr("gui.apply.kv_fw_policy"), self.fw_policy_lbl)
+        self.row_target = make_kv_row(tr("gui.apply.kv_target"), self.target_file_lbl, key_width=105, compact=True)
+        self.row_ver = make_kv_row(tr("gui.apply.kv_ver"), self.target_ver_lbl, key_width=105, compact=True)
+        self.row_chain = make_kv_row(tr("gui.apply.kv_chain"), self.chain_range_lbl, key_width=105, compact=True)
+        self.row_sha = make_kv_row(tr("gui.apply.kv_sha"), self.chain_sha_lbl, key_width=105, compact=True)
+        self.row_fw_policy = make_kv_row(tr("gui.apply.kv_fw_policy"), self.fw_policy_lbl, key_width=105, compact=True)
         tgt_lay.addWidget(self.row_target)
         tgt_lay.addWidget(self.row_ver)
         tgt_lay.addWidget(self.row_chain)
         tgt_lay.addWidget(self.row_sha)
         tgt_lay.addWidget(self.row_fw_policy)
 
-        self.future_optin_chk = QCheckBox(tr("gui.apply.future_optin_chk"))
+        self.future_optin_chk = QCheckBox(qt_escape_amp(tr("gui.apply.future_optin_chk")))
         self.future_optin_chk.setStyleSheet(f"color: {COLORS['amber']}; font-weight: 600;")
         self.future_optin_chk.setVisible(False)
         self.future_optin_chk.toggled.connect(self._on_future_optin_toggled)
         tgt_lay.addWidget(self.future_optin_chk)
 
-        root.addWidget(self.tgt_card)
+        left_col.addWidget(self.tgt_card)
 
-        # 7-Point Pre-Flight Panel
-        self.pf_card, pf_lay = make_card(tr("gui.apply.pf_card"))
+        # ROM Signature & Integrity Analysis Card
+        self.sig_card, sig_lay = make_card(tr("gui.apply.sig_card"), compact=True)
+        sig_top = QHBoxLayout()
+        sig_top.setSpacing(8)
+        self.sig_status_badge = make_badge(tr("gui.common.waiting"), "muted")
+        sig_top.addWidget(self.sig_status_badge)
+
+        self.sig_mode_lbl = QLabel(tr("gui.apply.sig_mode_lbl"))
+        self.sig_mode_lbl.setObjectName("mutedLabel")
+        sig_top.addWidget(self.sig_mode_lbl)
+
+        self.sig_rec_lbl = QLabel("-")
+        self.sig_rec_lbl.setStyleSheet("font-weight: 700; font-size: 11px;")
+        self.sig_rec_lbl.setWordWrap(True)
+        sig_top.addWidget(self.sig_rec_lbl, 1)
+
+        self.sig_verify_btn = QPushButton(qt_escape_amp(tr("gui.apply.sig_verify_btn")))
+        self.sig_verify_btn.clicked.connect(self._on_verify_signature_with_nvflash)
+        sig_top.addWidget(self.sig_verify_btn)
+        sig_lay.addLayout(sig_top)
+
+        self.sig_reasons_lbl = QLabel("-")
+        self.sig_reasons_lbl.setObjectName("mutedLabel")
+        self.sig_reasons_lbl.setStyleSheet(f"color: {COLORS['muted']}; font-size: 11px;")
+        self.sig_reasons_lbl.setWordWrap(True)
+        self.sig_reasons_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        sig_lay.addWidget(self.sig_reasons_lbl)
+
+        self.sig_nvflash_summary_lbl = QLabel("")
+        self.sig_nvflash_summary_lbl.setObjectName("monoLabel")
+        self.sig_nvflash_summary_lbl.setWordWrap(True)
+        self.sig_nvflash_summary_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.sig_nvflash_summary_lbl.setVisible(False)
+        sig_lay.addWidget(self.sig_nvflash_summary_lbl)
+        left_col.addWidget(self.sig_card)
+
+        # Apply Mode Selector Card
+        self.mode_card, mode_lay = make_card(tr("gui.apply.mode_card"), compact=True)
+        self.mode_group = QButtonGroup(self)
+        self.mode_flashless_radio = QRadioButton(qt_escape_amp(tr("gui.apply.mode_flashless")))
+        self.mode_flashless_radio.setChecked(True)
+        self.mode_spi_radio = QRadioButton(qt_escape_amp(tr("gui.apply.mode_spi")))
+        self.mode_spi_radio.setEnabled(False)
+        self.mode_group.addButton(self.mode_flashless_radio, 0)
+        self.mode_group.addButton(self.mode_spi_radio, 1)
+        self.mode_flashless_radio.toggled.connect(self._on_apply_mode_changed)
+        self.mode_spi_radio.toggled.connect(self._on_apply_mode_changed)
+        mode_lay.addWidget(self.mode_flashless_radio)
+        mode_lay.addWidget(self.mode_spi_radio)
+
+        self.mode_spi_reason_lbl = QLabel("")
+        self.mode_spi_reason_lbl.setStyleSheet(f"color: {COLORS['amber']}; font-size: 11px;")
+        self.mode_spi_reason_lbl.setWordWrap(True)
+        self.mode_spi_reason_lbl.setVisible(False)
+        mode_lay.addWidget(self.mode_spi_reason_lbl)
+        left_col.addWidget(self.mode_card)
+        left_col.addStretch(1)
+
+        # Right column: 7-Point Pre-Flight Panel + Action Buttons
+        self.pf_card, pf_lay = make_card(tr("gui.apply.pf_card"), compact=True)
         pf_grid = QGridLayout()
-        pf_grid.setSpacing(8)
+        pf_grid.setSpacing(5)
         for idx, t_key in enumerate(self._PREFLIGHT_TITLE_KEYS):
             badge = make_badge(tr("gui.common.waiting"), "muted")
-            badge.setMinimumWidth(64)
+            badge.setMinimumWidth(58)
             t_lbl = QLabel(tr(t_key))
-            t_lbl.setStyleSheet("font-weight: 700; font-size: 12px;")
+            t_lbl.setStyleSheet("font-weight: 700; font-size: 11px;")
             d_lbl = QLabel("-")
             d_lbl.setObjectName("mutedLabel")
+            d_lbl.setStyleSheet(f"color: {COLORS['muted']}; font-size: 11px;")
             d_lbl.setWordWrap(True)
             pf_grid.addWidget(badge, idx, 0, Qt.AlignmentFlag.AlignTop)
             pf_grid.addWidget(t_lbl, idx, 1, Qt.AlignmentFlag.AlignTop)
@@ -202,49 +364,63 @@ class ApplyTab(QWidget):
             self._preflight_widgets.append((badge, t_lbl, d_lbl))
         pf_grid.setColumnStretch(2, 1)
         pf_lay.addLayout(pf_grid)
-        root.addWidget(self.pf_card)
+        right_col.addWidget(self.pf_card, 1)
 
         # Action Buttons
-        self.act_card, act_lay = make_card(tr("gui.apply.act_card"))
+        self.act_card, act_lay = make_card(tr("gui.apply.act_card"), compact=True)
         btn_row = QHBoxLayout()
-        btn_row.setSpacing(10)
+        btn_row.setSpacing(8)
 
-        self.apply_btn = QPushButton(tr("gui.apply.apply_btn"))
+        self.apply_btn = QPushButton(qt_escape_amp(tr("gui.apply.apply_btn")))
         self.apply_btn.setObjectName("primaryButton")
-        self.apply_btn.setMinimumHeight(40)
+        self.apply_btn.setMinimumHeight(38)
         self.apply_btn.clicked.connect(self._on_apply)
         btn_row.addWidget(self.apply_btn, 2)
 
-        self.unload_btn = QPushButton(tr("gui.apply.unload_btn"))
-        self.unload_btn.setObjectName("dangerButton")
-        self.unload_btn.setMinimumHeight(40)
-        self.unload_btn.clicked.connect(self.trigger_unload)
-        btn_row.addWidget(self.unload_btn, 1)
-
-        self.recovery_btn = QPushButton(tr("gui.apply.recovery_btn"))
-        self.recovery_btn.setMinimumHeight(40)
-        self.recovery_btn.clicked.connect(self._on_generate_recovery)
-        btn_row.addWidget(self.recovery_btn, 1)
+        self.spi_flash_btn = QPushButton(qt_escape_amp(tr("gui.apply.spi_run_btn")))
+        self.spi_flash_btn.setObjectName("dangerButton")
+        self.spi_flash_btn.setMinimumHeight(38)
+        self.spi_flash_btn.clicked.connect(self._on_spi_flash)
+        self.spi_flash_btn.setVisible(False)
+        btn_row.addWidget(self.spi_flash_btn, 2)
         act_lay.addLayout(btn_row)
+
+        sub_btn_row = QHBoxLayout()
+        sub_btn_row.setSpacing(8)
+        self.unload_btn = QPushButton(qt_escape_amp(tr("gui.apply.unload_btn")))
+        self.unload_btn.setObjectName("dangerButton")
+        self.unload_btn.setMinimumHeight(34)
+        self.unload_btn.clicked.connect(self.trigger_unload)
+        sub_btn_row.addWidget(self.unload_btn, 1)
+
+        self.recovery_btn = QPushButton(qt_escape_amp(tr("gui.apply.recovery_btn")))
+        self.recovery_btn.setMinimumHeight(34)
+        self.recovery_btn.clicked.connect(self._on_generate_recovery)
+        sub_btn_row.addWidget(self.recovery_btn, 1)
+        act_lay.addLayout(sub_btn_row)
 
         self.admin_hint_lbl = QLabel("")
         self.admin_hint_lbl.setStyleSheet(f"color: {COLORS['amber']}; font-size: 11px;")
         self.admin_hint_lbl.setWordWrap(True)
         act_lay.addWidget(self.admin_hint_lbl)
-        root.addWidget(self.act_card)
+        right_col.addWidget(self.act_card)
 
-        # Execution Log Console
-        self.log_card, log_lay = make_card(tr("gui.apply.log_card"))
+        upper_cols.addLayout(left_col, 11)
+        upper_cols.addLayout(right_col, 10)
+        root.addLayout(upper_cols)
+
+        # Execution Log Console (full width)
+        self.log_card, log_lay = make_card(tr("gui.apply.log_card"), compact=True)
         log_hdr = QHBoxLayout()
         log_hdr.addStretch(1)
-        self.clear_log_btn = QPushButton(tr("gui.apply.clear_log_btn"))
+        self.clear_log_btn = QPushButton(qt_escape_amp(tr("gui.apply.clear_log_btn")))
         self.clear_log_btn.clicked.connect(lambda: self.log_console.clear())
         log_hdr.addWidget(self.clear_log_btn)
         log_lay.addLayout(log_hdr)
 
         self.log_console = QPlainTextEdit()
         self.log_console.setReadOnly(True)
-        self.log_console.setMinimumHeight(180)
+        self.log_console.setMinimumHeight(145)
         self.log_console.setPlaceholderText(tr("gui.apply.log_placeholder"))
         log_lay.addWidget(self.log_console)
         root.addWidget(self.log_card, 1)
@@ -262,15 +438,23 @@ class ApplyTab(QWidget):
                 tr("gui.apply.dry_run_title"),
             )
         set_card_title(self.tgt_card, tr("gui.apply.target_card"))
-        self.pick_rom_btn.setText(tr("gui.apply.pick_rom_btn"))
-        self.pick_edited_btn.setText(tr("gui.apply.pick_edited_btn"))
+        self.pick_rom_btn.setText(qt_escape_amp(tr("gui.apply.pick_rom_btn")))
+        self.pick_edited_btn.setText(qt_escape_amp(tr("gui.apply.pick_edited_btn")))
         set_kv_key(self.row_target, tr("gui.apply.kv_target"))
         set_kv_key(self.row_ver, tr("gui.apply.kv_ver"))
         set_kv_key(self.row_chain, tr("gui.apply.kv_chain"))
         set_kv_key(self.row_sha, tr("gui.apply.kv_sha"))
         set_kv_key(self.row_fw_policy, tr("gui.apply.kv_fw_policy"))
         self.fw_policy_lbl.setText(tr("gui.apply.fw_policy_text"))
-        self.future_optin_chk.setText(tr("gui.apply.future_optin_chk"))
+        self.future_optin_chk.setText(qt_escape_amp(tr("gui.apply.future_optin_chk")))
+
+        set_card_title(self.sig_card, tr("gui.apply.sig_card"))
+        self.sig_mode_lbl.setText(tr("gui.apply.sig_mode_lbl"))
+        self.sig_verify_btn.setText(qt_escape_amp(tr("gui.apply.sig_verify_btn")))
+
+        set_card_title(self.mode_card, tr("gui.apply.mode_card"))
+        self.mode_flashless_radio.setText(qt_escape_amp(tr("gui.apply.mode_flashless")))
+        self.mode_spi_radio.setText(qt_escape_amp(tr("gui.apply.mode_spi")))
 
         set_card_title(self.pf_card, tr("gui.apply.pf_card"))
         for idx, t_key in enumerate(self._PREFLIGHT_TITLE_KEYS):
@@ -278,21 +462,27 @@ class ApplyTab(QWidget):
             t_lbl.setText(tr(t_key))
 
         set_card_title(self.act_card, tr("gui.apply.act_card"))
-        self.apply_btn.setText(tr("gui.apply.apply_btn"))
-        self.unload_btn.setText(tr("gui.apply.unload_btn"))
-        self.recovery_btn.setText(tr("gui.apply.recovery_btn"))
+        self.apply_btn.setText(qt_escape_amp(tr("gui.apply.apply_btn")))
+        self.spi_flash_btn.setText(qt_escape_amp(tr("gui.apply.spi_run_btn")))
+        self.unload_btn.setText(qt_escape_amp(tr("gui.apply.unload_btn")))
+        self.recovery_btn.setText(qt_escape_amp(tr("gui.apply.recovery_btn")))
 
         set_card_title(self.log_card, tr("gui.apply.log_card"))
-        self.clear_log_btn.setText(tr("gui.apply.clear_log_btn"))
+        self.clear_log_btn.setText(qt_escape_amp(tr("gui.apply.clear_log_btn")))
         self.log_console.setPlaceholderText(tr("gui.apply.log_placeholder"))
 
         if self._rom_bytes is None:
             self.target_file_lbl.setText(tr("gui.apply.no_target"))
+            self._render_signature_analysis()
         else:
             self.target_file_lbl.setText(
                 f"{self._rom_label}  ({len(self._rom_bytes):,} {tr('gui.common.bytes')})"
             )
             self._extract_chain_for_gpu()
+            if self._signature is not None and self._signature.nvflash_checked:
+                self._render_signature_analysis()
+            else:
+                self._refresh_signature_analysis(nvflash_exe=None)
 
         self.run_preflight()
 
@@ -300,11 +490,16 @@ class ApplyTab(QWidget):
         stamp = dt.datetime.now().strftime("%H:%M:%S")
         self.log_console.appendPlainText(f"[{stamp}] {message}")
 
+    @property
+    def is_flash_in_flight(self) -> bool:
+        return self._flash_in_flight
+
     def update_state(self, gpu: GpuAdapterInfo | None, reg_status: dict[str, Any] | None) -> None:
         self._gpu = gpu
         self._reg_status = reg_status or {}
         if self._rom_bytes is not None:
             self._extract_chain_for_gpu()
+            self._render_signature_analysis()
         self.run_preflight()
 
     def set_target_rom(self, label: str, raw: bytes, meta: dict[str, Any] | None = None) -> None:
@@ -313,8 +508,212 @@ class ApplyTab(QWidget):
         self._rom_meta = dict(meta or {})
         self.target_file_lbl.setText(f"{label}  ({len(raw):,} {tr('gui.common.bytes')})")
         self._extract_chain_for_gpu()
+        self._refresh_signature_analysis(nvflash_exe=None)
         self.run_preflight()
         self.log(tr("gui.apply.log_rom_loaded", label=label, size=len(raw)))
+
+    def _resolve_nvflash_exe(self) -> Path | None:
+        if self._nvflash_path_getter is not None:
+            try:
+                return self._nvflash_path_getter()
+            except Exception:
+                return None
+        return find_nvflash_executable(workspace_root=self.workspace_root)
+
+    def _resolve_rom_path(self) -> Path:
+        src = self._rom_meta.get("source_path")
+        if src:
+            return Path(str(src))
+        if self._rom_label:
+            return Path(self._rom_label)
+        return Path("memory_buffer.rom")
+
+    @staticmethod
+    def _sig_status_badge_meta(status: str) -> tuple[str, str]:
+        mapping = {
+            "verified_official": (tr("sig.status.verified_official"), "green"),
+            "likely_official_unverified": (tr("sig.status.likely_official_unverified"), "cyan"),
+            "modified_unsigned": (tr("sig.status.modified_unsigned"), "amber"),
+            "incomplete_shadow": (tr("sig.status.incomplete_shadow"), "red"),
+            "invalid_rom": (tr("sig.status.invalid_rom"), "red"),
+        }
+        return mapping.get(status, (status, "muted"))
+
+    @staticmethod
+    def _sig_recommended_label(mode: str) -> str:
+        low = (mode or "").lower()
+        if "blocked" in low:
+            return tr("gui.apply.sig_rec_blocked")
+        if "flashless" in low and "spi" not in low and "both" not in low:
+            return tr("gui.apply.sig_rec_flashless")
+        return tr("gui.apply.sig_rec_both")
+
+    def _refresh_signature_analysis(self, *, nvflash_exe: Path | None = None) -> SignatureAnalysis | None:
+        if self._rom_bytes is None:
+            self._signature = None
+            self._render_signature_analysis()
+            return None
+        src_path = self._resolve_rom_path()
+        rom_path_arg = src_path if src_path.is_file() else None
+        try:
+            sig = analyze_rom_signature(
+                self._rom_bytes,
+                rom_path=rom_path_arg,
+                nvflash_exe=nvflash_exe,
+            )
+        except Exception as exc:
+            sig = SignatureAnalysis(
+                status="invalid_rom",
+                can_spi_flash=False,
+                recommended_mode="blocked",
+                has_nvfw_header=False,
+                has_cert_markers=False,
+                sidecar_marked_modified=False,
+                nvflash_checked=nvflash_exe is not None,
+                nvflash_verified=False,
+                nvflash_summary=str(exc),
+                reasons=[str(exc)],
+            )
+        self._signature = sig
+        self._render_signature_analysis()
+        return sig
+
+    def _render_signature_analysis(self) -> None:
+        sig = self._signature
+        if sig is None:
+            apply_badge_tone(self.sig_status_badge, "muted", tr("gui.common.waiting"))
+            self.sig_rec_lbl.setText("-")
+            self.sig_reasons_lbl.setText(tr("gui.apply.sig_no_rom_msg"))
+            self.sig_nvflash_summary_lbl.setText("")
+            self.sig_nvflash_summary_lbl.setVisible(False)
+            self.mode_spi_radio.setEnabled(False)
+            self.mode_flashless_radio.setChecked(True)
+            self.mode_spi_reason_lbl.setText(
+                tr("gui.apply.mode_spi_disabled_reason", reason=tr("gui.apply.sig_no_rom_msg"))
+            )
+            self.mode_spi_reason_lbl.setVisible(True)
+            self._update_action_buttons()
+            return
+
+        status_label, tone = self._sig_status_badge_meta(sig.status)
+        apply_badge_tone(self.sig_status_badge, tone, status_label)
+        self.sig_rec_lbl.setText(self._sig_recommended_label(sig.recommended_mode))
+
+        localized_reasons = [tr(str(r)) for r in (sig.reasons or [])]
+        self.sig_reasons_lbl.setText("\n".join(f"• {r}" for r in localized_reasons) if localized_reasons else "-")
+
+        if sig.nvflash_summary:
+            self.sig_nvflash_summary_lbl.setText(sig.nvflash_summary)
+            self.sig_nvflash_summary_lbl.setVisible(True)
+        else:
+            self.sig_nvflash_summary_lbl.setText("")
+            self.sig_nvflash_summary_lbl.setVisible(False)
+
+        pci_mismatch = (
+            self._gpu is not None
+            and sig.rom_vendor_id is not None
+            and sig.rom_device_id is not None
+            and (sig.rom_vendor_id != self._gpu.vendor_id or sig.rom_device_id != self._gpu.device_id)
+        )
+        if sig.can_spi_flash and not pci_mismatch:
+            self.mode_spi_radio.setEnabled(True)
+            self.mode_spi_reason_lbl.setText("")
+            self.mode_spi_reason_lbl.setVisible(False)
+        elif pci_mismatch and self._gpu is not None:
+            self.mode_spi_radio.setEnabled(False)
+            if self.mode_spi_radio.isChecked():
+                self.mode_flashless_radio.setChecked(True)
+            reason = tr(
+                "gui.apply.mode_spi_pci_mismatch",
+                rom_pci=f"{sig.rom_vendor_id:04x}:{sig.rom_device_id:04x}",
+                gpu_pci=self._gpu.pci_id_str,
+            )
+            self.mode_spi_reason_lbl.setText(tr("gui.apply.mode_spi_disabled_reason", reason=reason))
+            self.mode_spi_reason_lbl.setVisible(True)
+        else:
+            self.mode_spi_radio.setEnabled(False)
+            if self.mode_spi_radio.isChecked():
+                self.mode_flashless_radio.setChecked(True)
+            reason = self._pick_spi_block_reason(sig, localized_reasons, status_label)
+            self.mode_spi_reason_lbl.setText(tr("gui.apply.mode_spi_disabled_reason", reason=reason))
+            self.mode_spi_reason_lbl.setVisible(True)
+        self._update_action_buttons()
+
+    @staticmethod
+    def _pick_spi_block_reason(
+        sig: SignatureAnalysis,
+        localized_reasons: list[str],
+        status_label: str,
+    ) -> str:
+        if sig.sidecar_marked_modified:
+            return tr("sig.reason.sidecar_modified")
+        if sig.status == "incomplete_shadow":
+            return tr("sig.reason.incomplete_chain")
+        block_keys = (
+            "invalid",
+            "incomplete",
+            "modified",
+            "missing",
+            "fail",
+            "unsigned",
+            "sidecar",
+            "truncat",
+        )
+        for raw, loc in zip(sig.reasons or [], localized_reasons):
+            raw_low = str(raw).lower()
+            loc_low = loc.lower()
+            if any(tok in raw_low for tok in block_keys) or any(tok in loc_low for tok in block_keys):
+                return loc
+        return status_label
+
+    def _on_apply_mode_changed(self) -> None:
+        self._update_action_buttons()
+
+    def _update_action_buttons(self) -> None:
+        spi_mode = self.mode_spi_radio.isChecked() and self.mode_spi_radio.isEnabled()
+        self.apply_btn.setVisible(not spi_mode)
+        self.spi_flash_btn.setVisible(spi_mode)
+
+        admin_ok = is_admin() if not self.dry_run else (self._gpu.is_admin if self._gpu else False)
+        can_write = self.dry_run or admin_ok
+        has_fail = any(c.status == "fail" for c in self._preflight_results)
+
+        self.apply_btn.setEnabled(
+            (not self._flash_in_flight) and (self._chain is not None) and (not has_fail) and can_write
+        )
+        can_spi = bool(
+            (not self._flash_in_flight)
+            and self._gpu is not None
+            and self._rom_bytes is not None
+            and self._signature is not None
+            and self._signature.can_spi_flash
+            and can_write
+        )
+        self.spi_flash_btn.setEnabled(can_spi)
+        self.unload_btn.setEnabled(
+            (not self._flash_in_flight) and bool(self._gpu and self._gpu.driver_key_subpath) and can_write
+        )
+        self.recovery_btn.setEnabled(not self._flash_in_flight)
+        self.sig_verify_btn.setEnabled(not self._flash_in_flight)
+        self.pick_rom_btn.setEnabled(not self._flash_in_flight)
+        self.pick_edited_btn.setEnabled(not self._flash_in_flight)
+
+    def _on_verify_signature_with_nvflash(self) -> None:
+        if self._rom_bytes is None:
+            QMessageBox.warning(self, tr("gui.apply.sig_card"), tr("gui.apply.sig_no_rom_msg"))
+            return
+        nvflash_exe = self._resolve_nvflash_exe()
+        if nvflash_exe is None:
+            QMessageBox.warning(self, tr("gui.apply.spi_no_nvflash_title"), tr("gui.apply.sig_no_nvflash_msg"))
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            sig = self._refresh_signature_analysis(nvflash_exe=nvflash_exe)
+        finally:
+            QApplication.restoreOverrideCursor()
+        if sig is not None:
+            status_lbl, _ = self._sig_status_badge_meta(sig.status)
+            self.log(f"[{tr('gui.apply.sig_card')}] {status_lbl} — {sig.nvflash_summary or ''}")
 
     def _on_pick_rom(self) -> None:
         path_str, _ = QFileDialog.getOpenFileName(
@@ -327,10 +726,9 @@ class ApplyTab(QWidget):
             self._load_rom_path(Path(path_str))
 
     def _load_rom_path(self, path: Path) -> None:
-        try:
-            raw = path.read_bytes()
-        except OSError as exc:
-            QMessageBox.critical(self, tr("gui.common.read_failed_title"), str(exc))
+        raw, err = read_rom_file_safe(path)
+        if raw is None:
+            QMessageBox.critical(self, tr("gui.common.read_failed_title"), err or str(path))
             return
         self.set_target_rom(str(path), raw, {"source_path": str(path)})
 
@@ -655,20 +1053,210 @@ class ApplyTab(QWidget):
         # Enable/disable apply button based on hard blockers
         has_fail = any(c.status == "fail" for c in checks)
         can_write = self.dry_run or admin_ok
-        self.apply_btn.setEnabled((self._chain is not None) and (not has_fail) and can_write)
-        self.unload_btn.setEnabled(bool(gpu and gpu.driver_key_subpath) and can_write)
+        self._update_action_buttons()
         if not can_write:
             self.admin_hint_lbl.setText(tr("gui.apply.admin_hint_write"))
-        elif has_fail:
+        elif has_fail and not self.mode_spi_radio.isChecked():
             self.admin_hint_lbl.setText(tr("gui.apply.admin_hint_block"))
         else:
             self.admin_hint_lbl.setText("")
         return checks
 
     def _build_runonce_command(self) -> str:
-        entry = self.workspace_root / "run_vbios_studio.py"
-        exe = sys.executable
-        return f'"{exe}" "{entry}" --post-reboot-verify'
+        return build_self_launch_command(["--post-reboot-verify"])
+
+    def _on_spi_flash(self) -> None:
+        if self._flash_in_flight:
+            return
+        if self._gpu is None or self._rom_bytes is None:
+            QMessageBox.warning(
+                self,
+                tr("gui.apply.cannot_apply_title"),
+                tr("gui.apply.cannot_apply_msg"),
+            )
+            return
+        if self._signature is None or not self._signature.can_spi_flash:
+            status_lbl, _ = self._sig_status_badge_meta(
+                self._signature.status if self._signature is not None else "invalid_rom"
+            )
+            QMessageBox.warning(
+                self,
+                tr("gui.apply.spi_blocked_title"),
+                tr("gui.apply.spi_blocked_msg", status=status_lbl),
+            )
+            return
+
+        nvflash_exe = self._resolve_nvflash_exe()
+        if nvflash_exe is None:
+            QMessageBox.warning(
+                self,
+                tr("gui.apply.spi_no_nvflash_title"),
+                tr("gui.apply.spi_no_nvflash_msg"),
+            )
+            return
+
+        if not self.dry_run and not is_admin():
+            QMessageBox.warning(
+                self,
+                tr("gui.common.admin_required_title"),
+                tr("flash.err.admin_required"),
+            )
+            return
+
+        # Hard-block low battery (<20% unplugged) & warn if unplugged >= 20%
+        battery_warning: str | None = None
+        batt = get_battery_status()
+        if batt.get("present") and batt.get("power_plugged") is False:
+            pct = batt.get("percent")
+            if pct is not None and float(pct) < 20.0:
+                QMessageBox.warning(
+                    self,
+                    tr("gui.apply.spi_low_battery_title"),
+                    tr("flash.err.low_battery", pct=float(pct)),
+                )
+                return
+            if pct is not None:
+                battery_warning = tr("gui.apply.spi_battery_warn", pct=float(pct))
+
+        subsys_warning: str | None = None
+        if (
+            self._signature.rom_subsystem_id is not None
+            and self._gpu.subsystem_id is not None
+            and self._signature.rom_subsystem_id != self._gpu.subsystem_id
+        ):
+            subsys_warning = tr(
+                "gui.apply.spi_subsys_warn",
+                rom_sub=f"0x{self._signature.rom_subsystem_id:08X}",
+                gpu_sub=f"0x{self._gpu.subsystem_id:08X}",
+            )
+
+        try:
+            locking_procs = detect_gpu_locking_processes()
+        except Exception:
+            locking_procs = []
+        if locking_procs:
+            self.log(tr("gui.apply.spi_locking_warn", procs=", ".join(locking_procs)))
+
+        rom_path = self._resolve_rom_path()
+        cmd_list = build_nvflash_official_command(nvflash_exe, self._gpu.index, rom_path)
+        cmd_preview = subprocess.list2cmdline(cmd_list)
+        status_lbl, status_tone = self._sig_status_badge_meta(self._signature.status)
+
+        dlg = SpiFlashConfirmationDialog(
+            self,
+            gpu_name=self._gpu.name,
+            pci_id=self._gpu.pci_id_str,
+            nvflash_path=str(nvflash_exe),
+            rom_path=str(rom_path),
+            signature_status_label=status_lbl,
+            signature_tone=status_tone,
+            command_preview=cmd_preview,
+            locking_procs=locking_procs,
+            battery_warning=battery_warning,
+            subsys_warning=subsys_warning,
+            dry_run=self.dry_run,
+        )
+        if dlg.exec() != SpiFlashConfirmationDialog.DialogCode.Accepted:
+            self.log(tr("gui.apply.log_apply_cancelled"))
+            return
+
+        self._flash_auto_reboot = dlg.should_auto_reboot
+        self._flash_in_flight = True
+        self._update_action_buttons()
+        self.log(tr("gui.apply.spi_running"))
+        self.status_message.emit(tr("gui.apply.spi_running"))
+
+        # Quiesce GPU telemetry & unload NvAPI handles cleanly on the main thread first
+        self.quiesce_gpu_requested.emit()
+        if not self.dry_run:
+            try:
+                unload_nvapi()
+            except Exception:
+                pass
+
+        thread = QThread(self)
+        worker = _SpiFlashWorker(
+            gpu=self._gpu,
+            rom_path=rom_path,
+            rom_bytes=self._rom_bytes,
+            signature=self._signature,
+            nvflash_exe=nvflash_exe,
+            backups_dir=self.backups_dir,
+            state_dir=self.state_dir,
+            runonce_backend=self.runonce,
+            runonce_cmd=self._build_runonce_command(),
+            dry_run=self.dry_run,
+        )
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.log_line.connect(self.log)
+        worker.finished.connect(self._on_spi_flash_finished)
+        worker.finished.connect(thread.quit)
+        thread.finished.connect(self._on_spi_thread_cleaned)
+        self._flash_thread = thread
+        self._flash_worker = worker
+        thread.start()
+
+    def _on_spi_thread_cleaned(self) -> None:
+        if self._flash_worker is not None:
+            self._flash_worker.deleteLater()
+            self._flash_worker = None
+        if self._flash_thread is not None:
+            self._flash_thread.deleteLater()
+            self._flash_thread = None
+
+    def _on_spi_flash_finished(self, result: SpiFlashResult) -> None:
+        self._flash_in_flight = False
+        self.resume_gpu_requested.emit()
+        self._update_action_buttons()
+        self.state_changed.emit()
+
+        if result.ok:
+            msg = tr("gui.apply.spi_done_ok")
+            self.log(msg)
+            self.status_message.emit(msg)
+            if self._flash_auto_reboot or result.needs_reboot:
+                rb_dlg = RebootCountdownDialog(
+                    self,
+                    seconds=15,
+                    reason="NVIDIA VBIOS Studio: Official Signed-ROM SPI Flash",
+                    dry_run=self.dry_run,
+                )
+                rb_dlg.exec()
+                self.log(rb_dlg.last_message)
+            else:
+                QMessageBox.information(self, tr("gui.apply.mode_spi"), result.summary or msg)
+        else:
+            msg = tr("gui.apply.spi_done_fail", summary=result.summary)
+            self.log(msg)
+            self.status_message.emit(msg)
+            err_title = (
+                tr("gui.apply.spi_blocked_title")
+                if result.error_code == "cannot_flash"
+                else tr("gui.apply.spi_fail_title")
+            )
+            QMessageBox.critical(self, err_title, msg)
+            if result.needs_reboot:
+                rb_dlg = RebootCountdownDialog(
+                    self,
+                    seconds=15,
+                    reason="NVIDIA VBIOS Studio: Post-flash driver recovery restart",
+                    dry_run=self.dry_run,
+                )
+                rb_dlg.exec()
+                self.log(rb_dlg.last_message)
+
+    def shutdown(self) -> None:
+        """Wait cleanly for any in-flight SPI flash worker thread on window close."""
+        thread = self._flash_thread
+        if thread is not None:
+            try:
+                if thread.isRunning():
+                    thread.quit()
+                    thread.wait(5000)
+            except RuntimeError:
+                pass
+            self._flash_thread = None
 
     def _on_apply(self) -> None:
         if self._gpu is None or self._chain is None or self._rom_bytes is None:

@@ -1,10 +1,10 @@
 **English** | [한국어](README_ko.md)
 
-# NVIDIA VBIOS Studio
+# NVIDIA VBIOS Studio 0.5
 
 A **multi-generation NVIDIA VBIOS extractor, universal read-only ROM inspector, GB20x flashless VBIOS editor, safe registry loader, and post-reboot verifier** desktop application covering **GTX 10-series (Pascal) through future RTX 60-series+**.
 
-> **Safety Notice:** This tool NEVER writes or flashes to the GPU SPI flash chip. When used for extraction, `nvflash64` is invoked strictly in read-only `--save` mode. Registry overrides exclusively use the Windows NVIDIA display driver's `vbios` (`REG_BINARY`) override mechanism.
+> **Safety Notice:** Modified/unsigned VBIOS ROMs are strictly limited to the **Flashless Registry Override** (`vbios` `REG_BINARY`). Direct SPI flashing via `nvflash64` is only unlocked for **intact, officially signed NVIDIA ROMs** using official `--auto` mode with **zero signature bypass** (`-6`/`-5`/`-4`/`--protectoff`/`--overridesub`/`--overrideid` are never used) and a mandatory pre-flash SPI backup (`--save`).
 
 ---
 
@@ -59,8 +59,8 @@ New CLI flags:
 Safely inspects the active GPU, driver compatibility, **active vs stale registry keys**, Windows Fast Startup state, and NvAPI running VBIOS readback without launching the GUI.
 
 ### 2. Launch the GUI
-- Double-click: `run_vbios_studio.bat`
-- Terminal:
+- Standalone Executable: `NVIDIA_VBIOS_Studio.exe`
+- Terminal (from source):
 ```powershell
 python run_vbios_studio.py
 ```
@@ -98,10 +98,22 @@ python run_vbios_studio.py --cli-status --lang ko
    - Protects `orig_backup.rom`, `orig_backup-edited.rom`, and `orig_backup-edited.rom.json` from accidental overwrite.
 
 3. **3. Safe Apply & Rollback**
+   - Displays a **ROM Signature & Integrity Analysis** card (`verified_official`, `likely_official_unverified`, `modified_unsigned`, `incomplete_shadow`, `invalid_rom`) with a **Verify with `nvflash64` (`--version`)** button.
+   - Provides an **Apply Mode Selector** with two modes:
+     - **Flashless Registry Override (default)** — safe in-memory override for both modified and official ROMs (0% brick risk).
+     - **Official Signed-ROM Direct SPI Flash (`nvflash64`)** — strictly official `--auto` mode with **zero signature bypass**, **automatically disabled** (with localized reason) whenever a ROM is modified, unsigned, incomplete, or invalid. Streams live output on a background `QThread` and requires 4 mandatory safety confirmations.
    - Runs a 7-point pre-flight check (Administrator privileges, driver version, active registry key mapping, PCI ID / PCIR·NPDE chain, GB20x integrity, live VBIOS version match, and Fast Startup state).
    - Provides an explicit **experimental opt-in checkbox** when a future `FUTURE_NV` (RTX 60+) GPU or ROM is detected, and clearly blocks legacy pre-Turing GPUs with an explanation.
    - Requires checking **all 4 mandatory confirmation checkboxes** before writing, and automatically generates `recovery/emergency_unload_vbios.reg` and `.bat` prior to any registry write.
-   - Saves `state/pending_verification.json`, registers `HKCU\...\RunOnce`, and offers an optional 15-second reboot countdown dialog.
+   - Saves `state/pending_verification.json`, registers `HKCU\...\RunOnce` (automatically pointing to the standalone `.exe` when frozen), and offers an optional 15-second reboot countdown dialog.
+
+### Official Signed-ROM Direct SPI Flash & 4-Layer Driver Unresponsiveness Mitigation
+
+When flashing an intact, officially signed NVIDIA VBIOS, the tool protects against display driver blanking and hangs with 4 layers:
+1. **CPU Software Qt Rendering:** Keeps the desktop GUI responsive even if the GPU display driver blanks or resets during flashing.
+2. **GPU Handle Quiescing:** Automatically pauses live telemetry (`MonitorTab`), stops/joins its worker thread, and unloads all `NvAPI` handles before invoking `nvflash64`.
+3. **Mandatory Pre-Flash SPI Backup & Flushed Transaction Log:** Runs a full SPI backup (`nvflash64 --save`) first and aborts before any write if backup fails. Every step and output line is flushed to `state/flash_transaction.log`.
+4. **Automatic `pnputil` Recovery & Post-Reboot Diagnostics:** If the display driver fails to recover live, runs `pnputil /enable-device` and `/restart-device` and registers `RunOnce` post-reboot verification.
 
 4. **4. Post-Reboot Verify**
    - Runs a 6-point diagnostic suite: (1) Reboot & Fast Startup, (2) Registry integrity, (3) Driver/PnP health, (4) NvAPI running VBIOS byte comparison, (5) `nvidia-smi` power limits & **laptop EC/Dynamic Boost cap detection**, and (6) Windows System Event Logs (`nvlddmkm` / `Display` / `nvpcf`).
@@ -161,7 +173,7 @@ Observed on a real system via `python run_vbios_studio.py --cli-status`:
   - `Panchovix/nvidia-windows-vbios-vix-loader`
   - `nvidia-vbios-vix-editor`
 
-## Installation & License
+## Installation, Single-File `.exe` Build & License
 
 ```powershell
 git clone https://github.com/BreakZD/nvidia-vbios-studio.git
@@ -169,6 +181,13 @@ cd nvidia-vbios-studio
 pip install -r requirements.txt
 python run_vbios_studio.py
 ```
+
+### Build Standalone Single-File `.exe` (Windows)
+```powershell
+pip install pyinstaller
+python scripts/build_exe.py
+```
+Outputs `dist\NVIDIA_VBIOS_Studio.exe` (windowed single-file bundle) and prints its byte size and SHA-256 checksum. Writable folders (`backups/`, `recovery/`, `state/`) are automatically created beside the `.exe`.
 
 Licensed under the **GNU General Public License v3.0** (`GPL-3.0-or-later`). See [LICENSE](LICENSE).
 

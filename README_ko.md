@@ -1,10 +1,10 @@
 [English](README.md) | **한국어**
 
-# NVIDIA VBIOS Studio
+# NVIDIA VBIOS Studio 0.5
 
 **GTX 10 시리즈(Pascal)부터 향후 RTX 60 시리즈+까지** 지원하는 **다세대 NVIDIA VBIOS 추출기 · 범용 읽기 전용 ROM 검사기 · GB20x 플래시리스 VBIOS 편집기 · 안전 레지스트리 로더 · 재부팅 검증 데스크톱 도구**입니다.
 
-> **주의:** 이 도구는 GPU 하드웨어 SPI 플래시 칩에 절대 쓰기/플래싱을 하지 않습니다. 추출 시 `nvflash64`는 오직 읽기 전용 `--save` 모드로만 호출되며, 오버라이드는 NVIDIA Windows 드라이버가 지원하는 레지스트리 `vbios` (`REG_BINARY`) 방식만 사용합니다.
+> **주의:** 수정되거나 미서명된 VBIOS ROM은 오직 **플래시리스 레지스트리 오버라이드**(`vbios` `REG_BINARY`) 방식으로만 적용할 수 있습니다. `nvflash64`를 통한 직접 SPI 플래싱은 **온전한 공식 서명 NVIDIA ROM**에 한해 서명 우회 옵션 없이(`-6`/`-5`/`-4`/`--protectoff`/`--overridesub`/`--overrideid` 미사용) 공식 `--auto` 모드와 **필수 사전 SPI 백업(`--save`)**이 완료된 경우에만 허용됩니다.
 
 ---
 
@@ -71,8 +71,8 @@ python run_vbios_studio.py --gpu 0 --extract-rom backups\gpu0_spi.rom --extract-
 GUI 없이 현재 활성 GPU, 드라이버 호환성, **활성/비활성 레지스트리 키**, Windows 빠른 시작 상태, NvAPI 메모리 VBIOS 읽기 상태를 안전하게 확인합니다.
 
 ### 2. GUI 실행
-- 더블클릭: `run_vbios_studio.bat`
-- 터미널:
+- 단일 실행 파일: `NVIDIA_VBIOS_Studio.exe`
+- 터미널(소스 실행):
 ```powershell
 python run_vbios_studio.py
 python run_vbios_studio.py --lang ko
@@ -102,10 +102,22 @@ python run_vbios_studio.py --post-reboot-verify
    - `orig_backup.rom`, `orig_backup-edited.rom`, `orig_backup-edited.rom.json`은 실수로 덮어쓰지 않도록 보호됩니다.
 
 3. **3. 안전 적용 & 복구**
+   - **ROM 서명 및 무결성 분석** 카드(`verified_official`, `likely_official_unverified`, `modified_unsigned`, `incomplete_shadow`, `invalid_rom`)와 **`nvflash64`로 서명 확인 (`--version`)** 버튼을 제공합니다.
+   - **적용 방식 선택기**에서 두 가지 모드를 전환할 수 있습니다:
+     - **플래시리스 레지스트리 오버라이드 (기본값)** — 수정 ROM 및 공식 ROM 모두 안전하게 적용(벽돌 위험 0%).
+     - **공식 서명 ROM 직접 SPI 플래싱 (`nvflash64`)** — 서명 우회 없는 공식 `--auto` 모드 전용이며, 수정/미서명/불완전/손상된 ROM에서는 이유와 함께 **자동으로 비활성화**됩니다. 백그라운드 `QThread`로 출력을 실시간 스트리밍하며 4개 안전 확인 체크가 필수입니다.
    - 7단계 사전 안전 검증(관리자 권한, 드라이버 버전, 활성 레지스트리 키, PCI ID/PCIR·NPDE 체인, GB20x 무결성, 실시간 VBIOS 버전 일치 여부, 빠른 시작 상태)을 수행합니다.
    - 차세대 `FUTURE_NV` (RTX 60+) GPU/ROM 감지 시 명시적 **실험적 옵트인 체크박스**를 표시하며, 구형(Turing 미만) GPU는 이유와 함께 안전하게 차단합니다.
    - 적용 전 반드시 **4개 안전 확인 체크박스**를 모두 체크해야 하며, 쓰기 직전 `recovery/emergency_unload_vbios.reg` 및 `.bat` 긴급 복구 파일을 자동 생성합니다.
-   - `state/pending_verification.json` 저장 및 `HKCU\...\RunOnce` 등록 후 선택적으로 15초 재부팅 카운트다운을 표시합니다.
+   - `state/pending_verification.json` 저장 및 `HKCU\...\RunOnce`(단일 `.exe` 실행 시 자동으로 자기 자신 경로 등록) 후 선택적으로 15초 재부팅 카운트다운을 표시합니다.
+
+### 공식 서명 ROM 직접 SPI 플래싱 및 드라이버 무응답 방지 (4중 보호)
+
+온전한 공식 서명 NVIDIA VBIOS를 직접 플래싱할 때 화면 깜빡임 및 드라이버 교착 상태를 방지하기 위해 다음 4중 보호를 적용합니다:
+1. **CPU 소프트웨어 Qt 렌더링:** 플래싱 중 디스플레이 드라이버 화면이 꺼지거나 리셋되어도 GUI가 멈추지 않고 응답을 유지합니다.
+2. **GPU 핸들 정리(Quiescing):** `nvflash64` 실행 전 실시간 모니터링(`MonitorTab`)을 일시정지·대기하고 모든 `NvAPI` 핸들을 안전하게 해제합니다.
+3. **필수 사전 SPI 백업 및 즉시 플러시 로그:** 먼저 전체 SPI 백업(`nvflash64 --save`)을 수행하며 실패 시 쓰기 전에 즉시 중단합니다. 모든 진행 로그를 `state/flash_transaction.log`에 기록합니다.
+4. **자동 `pnputil` 복구 및 재부팅 후 진단:** 드라이버가 실시간으로 응답하지 않을 경우 `pnputil /enable-device` 및 `/restart-device`로 복구를 시도하고 `RunOnce` 재부팅 후 진단을 등록합니다.
 
 4. **4. 재부팅 후 진단**
    - 6단계 자동 검증: ① 재부팅 및 빠른 시작 ② 레지스트리 무결성 ③ 드라이버/PnP 상태 ④ NvAPI 실행 VBIOS 바이트 비교 ⑤ `nvidia-smi` 전력 한도 및 **노트북 EC/Dynamic Boost 제한 탐지** ⑥ Windows 이벤트 로그(`nvlddmkm` / `Display` / `nvpcf`).
@@ -166,7 +178,7 @@ Windows의 **빠른 시작 켜기(`HiberbootEnabled=1`)**가 활성화되어 있
   - `Panchovix/nvidia-windows-vbios-vix-loader`
   - `nvidia-vbios-vix-editor`
 
-## 설치 및 라이선스
+## 설치, 단일 `.exe` 빌드 및 라이선스
 
 ```powershell
 git clone https://github.com/BreakZD/nvidia-vbios-studio.git
@@ -174,6 +186,13 @@ cd nvidia-vbios-studio
 pip install -r requirements.txt
 python run_vbios_studio.py --lang ko
 ```
+
+### Windows 단일 파일 `.exe` 빌드
+```powershell
+pip install pyinstaller
+python scripts/build_exe.py
+```
+`dist\NVIDIA_VBIOS_Studio.exe` (단일 창 모드 실행 파일)를 생성하고 파일 크기 및 SHA-256 해시를 출력합니다. 쓰기 폴더(`backups/`, `recovery/`, `state/`)는 `.exe` 옆에 자동 생성됩니다.
 
 이 프로젝트는 **GNU General Public License v3.0** (`GPL-3.0-or-later`) 라이선스를 따릅니다. 자세한 내용은 [LICENSE](LICENSE) 파일을 참고하세요.
 

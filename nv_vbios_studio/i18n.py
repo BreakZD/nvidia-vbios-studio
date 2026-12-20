@@ -14,9 +14,9 @@ LANG_LABELS: dict[str, str] = {
     "ko": "한국어",
 }
 
-_DEFAULT_SETTINGS_PATH: Path = (
-    Path(__file__).resolve().parent.parent / "state" / "settings.json"
-)
+from .paths import get_writable_data_dir
+
+_DEFAULT_SETTINGS_PATH: Path = get_writable_data_dir() / "state" / "settings.json"
 
 _current_lang: str = DEFAULT_LANG
 _listeners: list[Callable[[str], None]] = []
@@ -424,6 +424,116 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         ),
 
         # ------------------------------------------------------------------
+        # ROM Signature & Integrity Analysis
+        # ------------------------------------------------------------------
+        "sig.status.verified_official": "Verified Official Signed",
+        "sig.status.likely_official_unverified": "Official Structure (Verify with nvflash64)",
+        "sig.status.modified_unsigned": "Modified / Unsigned",
+        "sig.status.incomplete_shadow": "Incomplete / Shadow Copy",
+        "sig.status.invalid_rom": "Invalid / Corrupted ROM",
+        "sig.reason.incomplete_chain": "Image chain is incomplete or truncated. Use nvflash64 --save for a full SPI backup.",
+        "sig.reason.checksum_invalid": "One or more PCIR/NPDS/NPDE image checksums are non-zero.",
+        "sig.reason.gb20x_invalid": "GB20x v3 object directory SHA-384 or checksum integrity check failed.",
+        "sig.reason.sidecar_modified": "Matching .rom.json sidecar marks this ROM as modified with unverified/regenerated signature.",
+        "sig.reason.nvfw_present": "NVFW firmware container header detected.",
+        "sig.reason.cert_markers_present": "NVIDIA BIOS certificate structure markers detected.",
+        "sig.reason.cert_markers_missing": "No NVIDIA BIOS certificate markers found; SPI flashing is unsafe.",
+        "sig.reason.nvflash_verified": "Read-only nvflash64 --version check passed with no signature errors.",
+        "sig.reason.nvflash_sig_fail": "nvflash64 --version reported a signature or certificate failure.",
+        "sig.reason.nvflash_other_fail": "nvflash64 --version returned exit={code}; inspect summary before flashing.",
+        "sig.reason.no_nvflash_yet": "Configure nvflash64.exe to run final cryptographic header verification before SPI flash.",
+
+        # ------------------------------------------------------------------
+        # Official Signed-ROM Direct SPI Flash & Driver Recovery
+        # ------------------------------------------------------------------
+        "flash.err.cannot_flash": "Direct SPI flash refused: ROM signature status is '{status}' (only official signed ROMs allowed).",
+        "flash.err.nvflash_missing": "nvflash64.exe / nvflash.exe not found. Configure its path in Dashboard first.",
+        "flash.err.admin_required": "Administrator privileges are required for direct SPI flashing.",
+        "flash.err.backup_failed": "Mandatory pre-flash SPI backup failed — aborting BEFORE any write: {detail}",
+        "flash.err.rom_write_missing": "Target ROM path does not exist: {path}",
+        "flash.err.subprocess_failed": "Failed to execute nvflash64: {exc}",
+        "flash.ok.summary": "Official SPI flash completed cleanly (restart recommended).",
+        "flash.ok.dry_run": "[DRY-RUN] Simulated official SPI flash succeeded (no hardware write performed).",
+        "flash.fail.signature_mismatch": "Signature/certificate rejected by GPU/nvflash64 (typical 97% stop). Flashless Registry Override is required for modified ROMs.",
+        "flash.fail.pci_mismatch": "PCI Device ID or Board/Subsystem ID mismatch reported by nvflash64.",
+        "flash.fail.eeprom_protected": "EEPROM is write-protected or busy; no flash changes applied.",
+        "flash.fail.driver_unload": "Display driver could not be cleanly unloaded/restarted during flash.",
+        "flash.fail.generic": "nvflash64 failed with exit code {code}. Check flash_transaction.log for details.",
+        "flash.log.header": "=== NVIDIA VBIOS Studio Official SPI Flash Log ({ts}) ===",
+        "flash.log.backup_ok": "[PRE-BACKUP OK] {path} ({size:,} B, SHA-256={sha})",
+        "flash.log.quiesce": "[QUIESCE] Paused live GPU telemetry and unloaded NvAPI handles.",
+        "flash.log.locking_procs": "[WARNING] GPU-locking processes detected: {procs}",
+        "flash.log.cmd": "[CMD] {cmd}",
+        "flash.log.dry_run_note": "[DRY-RUN] Skipping real nvflash64 execution and PnP driver recovery.",
+        "flash.recovery.healthy": "GPU display driver is healthy (PnP=OK and nvidia-smi responding).",
+        "flash.recovery.dry_run": "[DRY-RUN] Would run pnputil /enable-device and /restart-device if GPU driver were unresponsive.",
+        "flash.recovery.no_pnp_id": "No PnP Instance ID available for automatic driver recovery; restart Windows manually.",
+        "flash.recovery.recovered": "Display driver recovered automatically after PnP enable/restart.",
+        "flash.recovery.needs_reboot": "Display driver could not be recovered live. Please restart Windows (full Restart, not Fast Startup shutdown).",
+        "flash.recovery.step_enable": "pnputil /enable-device \"{pnp}\" -> exit={code}",
+        "flash.recovery.step_restart": "pnputil /restart-device \"{pnp}\" -> exit={code}",
+
+        # ------------------------------------------------------------------
+        # Post-reboot diagnostics for official SPI flash
+        # ------------------------------------------------------------------
+        "diag.overall.spi_ok_headline": "Official SPI Flash Completed & Verified",
+        "diag.overall.spi_ok_rec": "The official signed VBIOS is active. Check live power limits and thermals in Live Monitor.",
+        "diag.overall.spi_fail_headline": "Official SPI Flash Failed (See Transaction Log)",
+        "diag.overall.spi_fail_rec": "Inspect state/flash_transaction.log and the root causes below. Your pre-flash SPI backup is preserved under backups/.",
+        "diag.spi.log_note": "Transaction log: {path}",
+        "diag.spi.summary_note": "Last flash result: {summary}",
+
+        # ------------------------------------------------------------------
+        # GUI: ROM Signature Card, Apply Mode Selector, SPI Flash Dialog
+        # ------------------------------------------------------------------
+        "gui.apply.sig_card": "ROM Signature & Integrity Analysis",
+        "gui.apply.sig_mode_lbl": "Recommended Mode:",
+        "gui.apply.sig_rec_both": "Official SPI Flash or Flashless Override",
+        "gui.apply.sig_rec_flashless": "Flashless Registry Override Only (Modified/Unsigned)",
+        "gui.apply.sig_rec_blocked": "Blocked (Incomplete or Corrupted ROM)",
+        "gui.apply.sig_verify_btn": "Verify with nvflash64 (--version)",
+        "gui.apply.sig_no_nvflash_msg": "nvflash64.exe is not configured. Select it on the Dashboard tab first.",
+        "gui.apply.sig_no_rom_msg": "Load a ROM file first before verifying its signature.",
+        "gui.apply.mode_card": "Apply Mode",
+        "gui.apply.mode_flashless": "Flashless Registry Override (Safe — 0% Brick Risk, Modified & Official ROMs)",
+        "gui.apply.mode_spi": "Official Signed-ROM Direct SPI Flash (nvflash64 — Official Signed ROMs Only)",
+        "gui.apply.mode_spi_disabled_reason": "Disabled: {reason}",
+        "gui.apply.spi_run_btn": "Flash Official Signed ROM (nvflash64)",
+        "gui.apply.spi_locking_warn": "Detected running GPU-monitoring/OC tools: {procs}. Close them before flashing to avoid driver hangs.",
+        "gui.apply.spi_running": "Flashing official ROM (software-rendered UI stays responsive if driver blanks)...",
+        "gui.apply.spi_done_ok": "Official SPI flash finished! Review log and restart if prompted.",
+        "gui.apply.spi_done_fail": "Official SPI flash failed: {summary}",
+        "gui.apply.spi_no_nvflash_title": "nvflash64 Required",
+        "gui.apply.spi_no_nvflash_msg": "Please configure nvflash64.exe on the Dashboard tab before using Official SPI Flash.",
+        "gui.apply.spi_blocked_title": "SPI Flash Blocked",
+        "gui.apply.spi_fail_title": "Official SPI Flash Failed",
+        "gui.apply.spi_blocked_msg": "This ROM is not an intact officially signed NVIDIA VBIOS ({status}).\nUse 'Flashless Registry Override' instead for modified ROMs.",
+        "gui.dialog.spi.window_title": "Confirm Official Signed-ROM SPI Flash — NVIDIA VBIOS Studio",
+        "gui.dialog.spi.title": "Direct SPI Flash Confirmation (nvflash64 Official Mode)",
+        "gui.dialog.spi.card": "SPI Flash Target Summary",
+        "gui.dialog.spi.kv_gpu": "Target GPU",
+        "gui.dialog.spi.kv_nvflash": "nvflash64 Binary",
+        "gui.dialog.spi.kv_rom": "Target ROM",
+        "gui.dialog.spi.kv_sig": "Signature Status",
+        "gui.dialog.spi.kv_cmd": "Command (No Bypass)",
+        "gui.dialog.spi.driver_title": "Driver Unresponsiveness Mitigation (4-Layer Protection)",
+        "gui.dialog.spi.driver_body": (
+            "1. This GUI runs on CPU software rendering so it stays responsive if the display blanks.\n"
+            "2. Live telemetry will pause and NvAPI handles will be released before flashing.\n"
+            "3. A mandatory full SPI backup (--save) runs first; flashing aborts if backup fails.\n"
+            "4. If the driver hangs afterward, automatic pnputil recovery runs and logs persist to state/flash_transaction.log."
+        ),
+        "gui.dialog.spi.locking_title": "Warning: GPU-Locking Applications Running",
+        "gui.dialog.spi.locking_body": "Close these tools before continuing to prevent driver deadlocks: {procs}",
+        "gui.dialog.spi.chk_card": "Mandatory Safety Checklist (Check all 4 items to enable Flash)",
+        "gui.dialog.spi.chk1": "1. I am flashing an intact, officially signed NVIDIA VBIOS matching this GPU.",
+        "gui.dialog.spi.chk2": "2. AC power is connected and I will NOT power off the PC during flashing.",
+        "gui.dialog.spi.chk3": "3. I understand the screen may temporarily go black while the driver resets.",
+        "gui.dialog.spi.chk4": "4. I closed GPU OC/monitoring tools and understand post-flash restart may be needed.",
+        "gui.dialog.spi.auto_reboot": "Start restart countdown automatically when flash completes (recommended)",
+        "gui.dialog.spi.confirm_btn": "Backup & Flash Official ROM",
+
+        # ------------------------------------------------------------------
         # GUI Common
         # ------------------------------------------------------------------
         "gui.common.unknown": "Unknown",
@@ -472,9 +582,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         # ------------------------------------------------------------------
         # GUI Main Window & Header
         # ------------------------------------------------------------------
-        "gui.window.title": "NVIDIA VBIOS Studio v{ver}",
-        "gui.window.title_dry_run": "NVIDIA VBIOS Studio v{ver} [DRY-RUN]",
-        "gui.window.app_title": "NVIDIA VBIOS Studio",
+        "gui.window.title": "NVIDIA VBIOS Studio {ver}",
+        "gui.window.title_dry_run": "NVIDIA VBIOS Studio {ver} [DRY-RUN]",
+        "gui.window.app_title": "NVIDIA VBIOS Studio {ver}",
         "gui.window.app_subtitle": "Flashless Registry VBIOS Editor · Safe Apply · Post-Reboot Verifier",
         "gui.window.lang_tooltip": "Switch interface language immediately without restart",
         "gui.window.hdr_gpu_waiting": "Waiting for GPU probe...",
@@ -489,8 +599,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "gui.window.hdr_override_init": "Not Applied",
         "gui.window.hdr_override_on": "Override Applied",
         "gui.window.hdr_override_off": "Stock State",
-        "gui.window.status_ready": "Ready — NVIDIA VBIOS Studio v{ver}",
-        "gui.window.status_ready_dry_run": "Ready — NVIDIA VBIOS Studio v{ver} (DRY-RUN safe mode)",
+        "gui.window.status_ready": "Ready — NVIDIA VBIOS Studio {ver}",
+        "gui.window.status_ready_dry_run": "Ready — NVIDIA VBIOS Studio {ver} [DRY-RUN]",
         "gui.window.status_probe_err": "GPU probe error: {err}",
         "gui.window.status_detected": "Detected: {name} ({pci}) | Driver {drv} | Active key {reg_key}",
         "gui.window.status_no_gpu": "No active NVIDIA GPU detected.",
@@ -935,6 +1045,33 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "gui.monitor.pl_status_ok": "Power limit set to {watts:.1f}W",
         "gui.monitor.pl_ok_title": "Power Limit Applied",
         "gui.monitor.pl_fail_title": "Power Limit Failed",
+
+        # Edge-case hardening & compact dialog keys
+        "flash.err.low_battery": "SPI flash blocked: Battery is at {pct:.0f}% and AC power is unplugged (minimum 20% required, AC adapter strongly recommended).",
+        "flash.err.pci_mismatch": "SPI flash blocked: ROM PCI ID ({rom_pci}) does not match active GPU PCI ID ({gpu_pci}).",
+        "flash.err.rom_changed_on_disk": "SPI flash aborted: The ROM file on disk changed after it was loaded into the app. Please reload and re-verify.",
+        "flash.err.flash_in_progress": "Another SPI flash operation is already in progress. Please wait for it to finish.",
+        "flash.err.timeout": "nvflash64 timed out after {secs}s. DO NOT power off your PC if a flash write may still be active — check logs and reboot cleanly only after confirming disk activity has stopped.",
+        "flash.log.battery_warn": "WARNING: Running on battery ({pct:.0f}%). Connect AC power before flashing.",
+        "flash.log.staged_ascii": "Path contains non-ASCII characters; staged temporary ASCII copy at {path}.",
+        "gui.common.rom_empty": "The selected ROM file is empty (0 bytes).",
+        "gui.common.rom_too_large": "The selected ROM file exceeds the 16 MiB safety limit ({size:,} bytes).",
+        "gui.common.rom_not_file": "The selected path is not a regular file: {path}",
+        "gui.common.power_ac": "AC Power Connected",
+        "gui.common.power_desktop": "AC Power (Desktop)",
+        "gui.common.power_battery": "Battery {pct:.0f}% (Unplugged)",
+        "gui.common.power_battery_low": "Battery {pct:.0f}% — Low! Plug in AC",
+        "gui.dashboard.kv_power": "Power Source",
+        "gui.apply.mode_spi_pci_mismatch": "ROM PCI ID ({rom_pci}) does not match active GPU ({gpu_pci}).",
+        "gui.apply.spi_low_battery_title": "Battery Too Low",
+        "gui.apply.spi_battery_warn": "Laptop is on battery power ({pct:.0f}%). Connecting the AC adapter is strongly recommended before flashing.",
+        "gui.apply.spi_subsys_warn": "ROM Subsystem ID ({rom_sub}) differs from active GPU ({gpu_sub}). Confirm this official ROM is intended for your exact board.",
+        "gui.dialog.apply.compact_note": "EnableGpuFirmware is preserved untouched. Never force 0x11 on drivers >= 616.56.",
+        "gui.dialog.spi.battery_title": "Battery Power Warning",
+        "gui.dialog.spi.subsys_title": "Subsystem ID Notice",
+        "gui.window.flash_close_block_title": "Flash In Progress",
+        "gui.window.flash_close_block_msg": "An official SPI flash operation is currently running. Closing the window now could interrupt driver recovery. Please wait until it finishes.",
+        "gui.monitor.state_offline": "GPU offline / sleep — retrying telemetry...",
     },
     "ko": {
         # ------------------------------------------------------------------
@@ -1332,6 +1469,116 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         ),
 
         # ------------------------------------------------------------------
+        # ROM Signature & Integrity Analysis
+        # ------------------------------------------------------------------
+        "sig.status.verified_official": "공식 서명 확인됨",
+        "sig.status.likely_official_unverified": "공식 구조 확인 (nvflash64 최종 검증 권장)",
+        "sig.status.modified_unsigned": "수정됨 / 미서명",
+        "sig.status.incomplete_shadow": "불완전 / 섀도 카피",
+        "sig.status.invalid_rom": "손상된 / 유효하지 않은 ROM",
+        "sig.reason.incomplete_chain": "이미지 체인이 불완전하거나 절단되어 있습니다. nvflash64 --save로 전체 SPI 백업을 추출하세요.",
+        "sig.reason.checksum_invalid": "하나 이상의 PCIR/NPDS/NPDE 이미지 체크섬이 0이 아닙니다.",
+        "sig.reason.gb20x_invalid": "GB20x v3 오브젝트 디렉터리 SHA-384 또는 체크섬 무결성 검사에 실패했습니다.",
+        "sig.reason.sidecar_modified": "일치하는 .rom.json 사이드카에 수정 내역 및 미검증/미재생성 서명이 기록되어 있습니다.",
+        "sig.reason.nvfw_present": "NVFW 펌웨어 컨테이너 헤더가 감지되었습니다.",
+        "sig.reason.cert_markers_present": "NVIDIA BIOS 인증서 구조 마커가 감지되었습니다.",
+        "sig.reason.cert_markers_missing": "NVIDIA BIOS 인증서 마커가 없어 직접 SPI 플래싱이 안전하지 않습니다.",
+        "sig.reason.nvflash_verified": "읽기 전용 nvflash64 --version 검사에서 서명 오류가 없음을 확인했습니다.",
+        "sig.reason.nvflash_sig_fail": "nvflash64 --version 검사에서 서명 또는 인증서 오류가 감지되었습니다.",
+        "sig.reason.nvflash_other_fail": "nvflash64 --version 종료 코드={code}; 플래싱 전 요약 내용을 확인하세요.",
+        "sig.reason.no_nvflash_yet": "SPI 플래싱 전 최종 암호화 헤더 검증을 위해 nvflash64.exe 경로를 지정하세요.",
+
+        # ------------------------------------------------------------------
+        # Official Signed-ROM Direct SPI Flash & Driver Recovery
+        # ------------------------------------------------------------------
+        "flash.err.cannot_flash": "직접 SPI 플래싱 차단됨: ROM 서명 상태가 '{status}'입니다 (공식 서명 ROM만 허용).",
+        "flash.err.nvflash_missing": "nvflash64.exe / nvflash.exe를 찾을 수 없습니다. 대시보드에서 경로를 먼저 지정하세요.",
+        "flash.err.admin_required": "직접 SPI 플래싱에는 관리자 권한이 필요합니다.",
+        "flash.err.backup_failed": "플래싱 전 필수 SPI 백업 실패 — 쓰기 전에 중단했습니다: {detail}",
+        "flash.err.rom_write_missing": "대상 ROM 파일이 존재하지 않습니다: {path}",
+        "flash.err.subprocess_failed": "nvflash64 실행 실패: {exc}",
+        "flash.ok.summary": "공식 SPI 플래싱이 정상 완료되었습니다 (다시 시작 권장).",
+        "flash.ok.dry_run": "[DRY-RUN] 공식 SPI 플래싱 시뮬레이션 성공 (실제 하드웨어 쓰기 없음).",
+        "flash.fail.signature_mismatch": "GPU/nvflash64가 서명·인증서 불일치로 거부했습니다 (전형적인 97% 중단). 수정된 ROM은 플래시리스 레지스트리 오버라이드를 사용하세요.",
+        "flash.fail.pci_mismatch": "nvflash64가 PCI 디바이스 ID 또는 보드/서브시스템 ID 불일치를 보고했습니다.",
+        "flash.fail.eeprom_protected": "EEPROM이 쓰기 보호 상태이거나 사용 중입니다. 변경된 내용이 없습니다.",
+        "flash.fail.driver_unload": "플래싱 중 디스플레이 드라이버를 정상 해제/재시작하지 못했습니다.",
+        "flash.fail.generic": "nvflash64가 종료 코드 {code}로 실패했습니다. flash_transaction.log를 확인하세요.",
+        "flash.log.header": "=== NVIDIA VBIOS Studio 공식 SPI 플래싱 로그 ({ts}) ===",
+        "flash.log.backup_ok": "[사전 백업 완료] {path} ({size:,} B, SHA-256={sha})",
+        "flash.log.quiesce": "[장치 정리] 실시간 GPU 텔레메트리를 일시정지하고 NvAPI 핸들을 해제했습니다.",
+        "flash.log.locking_procs": "[경고] GPU를 점유하는 프로세스 감지됨: {procs}",
+        "flash.log.cmd": "[명령] {cmd}",
+        "flash.log.dry_run_note": "[DRY-RUN] 실제 nvflash64 실행 및 PnP 드라이버 복구를 건너뜁니다.",
+        "flash.recovery.healthy": "GPU 디스플레이 드라이버가 정상입니다 (PnP=OK, nvidia-smi 응답 정상).",
+        "flash.recovery.dry_run": "[DRY-RUN] 드라이버 무응답 시 pnputil /enable-device 및 /restart-device를 실행합니다.",
+        "flash.recovery.no_pnp_id": "자동 드라이버 복구용 PnP 인스턴스 ID가 없습니다. Windows를 수동으로 다시 시작하세요.",
+        "flash.recovery.recovered": "PnP 활성화/재시작으로 디스플레이 드라이버가 자동 복구되었습니다.",
+        "flash.recovery.needs_reboot": "드라이버를 실시간으로 복구하지 못했습니다. Windows를 '다시 시작'하세요(빠른 시작 종료 금지).",
+        "flash.recovery.step_enable": "pnputil /enable-device \"{pnp}\" -> exit={code}",
+        "flash.recovery.step_restart": "pnputil /restart-device \"{pnp}\" -> exit={code}",
+
+        # ------------------------------------------------------------------
+        # Post-reboot diagnostics for official SPI flash
+        # ------------------------------------------------------------------
+        "diag.overall.spi_ok_headline": "공식 SPI 플래싱 완료 및 검증됨",
+        "diag.overall.spi_ok_rec": "공식 서명 VBIOS가 적용되었습니다. 실시간 모니터링에서 전력 한도와 온도를 확인하세요.",
+        "diag.overall.spi_fail_headline": "공식 SPI 플래싱 실패 (트랜잭션 로그 확인)",
+        "diag.overall.spi_fail_rec": "state/flash_transaction.log와 아래 원인 분석을 확인하세요. 사전 SPI 백업은 backups/에 안전하게 보관되어 있습니다.",
+        "diag.spi.log_note": "트랜잭션 로그: {path}",
+        "diag.spi.summary_note": "최근 플래싱 결과: {summary}",
+
+        # ------------------------------------------------------------------
+        # GUI: ROM Signature Card, Apply Mode Selector, SPI Flash Dialog
+        # ------------------------------------------------------------------
+        "gui.apply.sig_card": "ROM 서명 및 무결성 분석",
+        "gui.apply.sig_mode_lbl": "권장 적용 방식:",
+        "gui.apply.sig_rec_both": "공식 SPI 플래싱 또는 플래시리스 오버라이드",
+        "gui.apply.sig_rec_flashless": "플래시리스 레지스트리 오버라이드 전용 (수정됨/미서명)",
+        "gui.apply.sig_rec_blocked": "차단됨 (불완전하거나 손상된 ROM)",
+        "gui.apply.sig_verify_btn": "nvflash64로 서명 확인 (--version)",
+        "gui.apply.sig_no_nvflash_msg": "nvflash64.exe 경로가 설정되지 않았습니다. 대시보드 탭에서 먼저 지정하세요.",
+        "gui.apply.sig_no_rom_msg": "서명을 확인하기 전에 ROM 파일을 먼저 불러오세요.",
+        "gui.apply.mode_card": "적용 방식 선택",
+        "gui.apply.mode_flashless": "플래시리스 레지스트리 오버라이드 (안전 — 벽돌 위험 0%, 수정/공식 ROM 모두 가능)",
+        "gui.apply.mode_spi": "공식 서명 ROM 직접 SPI 플래싱 (nvflash64 — 공식 서명 ROM 전용)",
+        "gui.apply.mode_spi_disabled_reason": "비활성: {reason}",
+        "gui.apply.spi_run_btn": "공식 서명 ROM 덮어쓰기 (nvflash64)",
+        "gui.apply.spi_locking_warn": "GPU 점유 모니터링/OC 도구가 실행 중입니다: {procs}. 드라이버 멈춤 방지를 위해 종료 후 진행하세요.",
+        "gui.apply.spi_running": "공식 ROM 플래싱 중 (드라이버 화면이 꺼져도 CPU 소프트웨어 렌더링 UI는 유지됩니다)...",
+        "gui.apply.spi_done_ok": "공식 SPI 플래싱이 완료되었습니다! 로그 확인 후 필요 시 다시 시작하세요.",
+        "gui.apply.spi_done_fail": "공식 SPI 플래싱 실패: {summary}",
+        "gui.apply.spi_no_nvflash_title": "nvflash64 필요",
+        "gui.apply.spi_no_nvflash_msg": "공식 SPI 플래싱을 사용하려면 대시보드 탭에서 nvflash64.exe 경로를 먼저 지정하세요.",
+        "gui.apply.spi_blocked_title": "SPI 플래싱 차단됨",
+        "gui.apply.spi_fail_title": "공식 SPI 플래싱 실패",
+        "gui.apply.spi_blocked_msg": "이 ROM은 온전한 공식 서명 NVIDIA VBIOS가 아닙니다 ({status}).\n수정된 ROM은 '플래시리스 레지스트리 오버라이드'를 사용하세요.",
+        "gui.dialog.spi.window_title": "공식 서명 ROM 직접 SPI 플래싱 확인 — NVIDIA VBIOS Studio",
+        "gui.dialog.spi.title": "직접 SPI 플래싱 확인 (nvflash64 공식 모드)",
+        "gui.dialog.spi.card": "SPI 플래싱 대상 요약",
+        "gui.dialog.spi.kv_gpu": "대상 GPU",
+        "gui.dialog.spi.kv_nvflash": "nvflash64 실행 파일",
+        "gui.dialog.spi.kv_rom": "대상 ROM",
+        "gui.dialog.spi.kv_sig": "서명 상태",
+        "gui.dialog.spi.kv_cmd": "실행 명령 (서명 우회 없음)",
+        "gui.dialog.spi.driver_title": "드라이버 무응답 방지 및 자동 복구 (4중 보호)",
+        "gui.dialog.spi.driver_body": (
+            "1. GUI가 CPU 소프트웨어 렌더링으로 동작해 화면이 깜빡이거나 꺼져도 멈추지 않습니다.\n"
+            "2. 플래싱 전 실시간 텔레메트리를 중지하고 NvAPI 핸들을 모두 해제합니다.\n"
+            "3. 먼저 필수 전체 SPI 백업(--save)을 수행하며 실패 시 쓰기 전에 즉시 중단합니다.\n"
+            "4. 드라이버가 무응답 상태가 되면 pnputil 자동 복구를 수행하고 state/flash_transaction.log에 기록합니다."
+        ),
+        "gui.dialog.spi.locking_title": "경고: GPU 점유 프로그램 실행 중",
+        "gui.dialog.spi.locking_body": "드라이버 교착 상태 방지를 위해 아래 프로그램을 종료한 뒤 진행하세요: {procs}",
+        "gui.dialog.spi.chk_card": "필수 안전 확인 (4개 항목 모두 체크해야 플래싱 버튼 활성화)",
+        "gui.dialog.spi.chk1": "1. 이 GPU와 일치하는 온전한 공식 서명 NVIDIA VBIOS임을 확인했습니다.",
+        "gui.dialog.spi.chk2": "2. AC 어댑터가 연결되어 있으며 플래싱 중 전원을 끄지 않겠습니다.",
+        "gui.dialog.spi.chk3": "3. 드라이버 재초기화 과정에서 화면이 일시적으로 검게 변할 수 있음을 이해했습니다.",
+        "gui.dialog.spi.chk4": "4. GPU 모니터링/OC 도구를 종료했으며 완료 후 다시 시작이 필요할 수 있음을 이해했습니다.",
+        "gui.dialog.spi.auto_reboot": "플래싱 완료 후 자동으로 다시 시작 카운트다운 시작 (권장)",
+        "gui.dialog.spi.confirm_btn": "사전 백업 및 공식 ROM 플래싱",
+
+        # ------------------------------------------------------------------
         # GUI Common
         # ------------------------------------------------------------------
         "gui.common.unknown": "미확인",
@@ -1380,9 +1627,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         # ------------------------------------------------------------------
         # GUI Main Window & Header
         # ------------------------------------------------------------------
-        "gui.window.title": "NVIDIA VBIOS Studio v{ver}",
-        "gui.window.title_dry_run": "NVIDIA VBIOS Studio v{ver} [DRY-RUN]",
-        "gui.window.app_title": "NVIDIA VBIOS Studio",
+        "gui.window.title": "NVIDIA VBIOS Studio {ver}",
+        "gui.window.title_dry_run": "NVIDIA VBIOS Studio {ver} [DRY-RUN]",
+        "gui.window.app_title": "NVIDIA VBIOS Studio {ver}",
         "gui.window.app_subtitle": "플래시리스 레지스트리 VBIOS 편집 · 안전 적용 · 재부팅 검증 도구",
         "gui.window.lang_tooltip": "재시작 없이 즉시 인터페이스 언어를 전환합니다",
         "gui.window.hdr_gpu_waiting": "GPU 확인 대기 중",
@@ -1397,8 +1644,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "gui.window.hdr_override_init": "미적용",
         "gui.window.hdr_override_on": "오버라이드 적용됨",
         "gui.window.hdr_override_off": "순정 상태",
-        "gui.window.status_ready": "준비됨 — NVIDIA VBIOS Studio v{ver}",
-        "gui.window.status_ready_dry_run": "준비됨 — NVIDIA VBIOS Studio v{ver} (DRY-RUN 안전 모드)",
+        "gui.window.status_ready": "준비됨 — NVIDIA VBIOS Studio {ver}",
+        "gui.window.status_ready_dry_run": "준비됨 — NVIDIA VBIOS Studio {ver} [DRY-RUN]",
         "gui.window.status_probe_err": "GPU 검색 오류: {err}",
         "gui.window.status_detected": "감지됨: {name} ({pci}) | 드라이버 {drv} | 활성 키 {reg_key}",
         "gui.window.status_no_gpu": "활성 NVIDIA GPU를 감지하지 못했습니다.",
@@ -1843,6 +2090,33 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "gui.monitor.pl_status_ok": "전력 한도 설정 성공: {watts:.1f}W",
         "gui.monitor.pl_ok_title": "전력 한도 적용 완료",
         "gui.monitor.pl_fail_title": "전력 한도 적용 실패",
+
+        # Edge-case hardening & compact dialog keys
+        "flash.err.low_battery": "SPI 플래시 차단: 배터리 잔량이 {pct:.0f}%이며 전원이 연결되어 있지 않습니다(최소 20% 필요, AC 어댑터 연결 강력 권장).",
+        "flash.err.pci_mismatch": "SPI 플래시 차단: ROM PCI ID({rom_pci})가 현재 GPU PCI ID({gpu_pci})와 일치하지 않습니다.",
+        "flash.err.rom_changed_on_disk": "SPI 플래시 중단: 앱에 로드한 이후 디스크의 ROM 파일이 변경되었습니다. 다시 로드해 검증하세요.",
+        "flash.err.flash_in_progress": "다른 SPI 플래시 작업이 이미 진행 중입니다. 완료될 때까지 기다려 주세요.",
+        "flash.err.timeout": "nvflash64 실행이 {secs}초 동안 응답하지 않아 중단되었습니다. EEPROM 쓰기 중일 수 있으므로 PC 전원을 끄지 마시고 로그를 확인하세요.",
+        "flash.log.battery_warn": "경고: 배터리 전원({pct:.0f}%)으로 동작 중입니다. 플래싱 전 AC 어댑터를 연결하세요.",
+        "flash.log.staged_ascii": "경로에 비-ASCII 문자가 포함되어 임시 ASCII 경로({path})로 스테이징했습니다.",
+        "gui.common.rom_empty": "선택한 ROM 파일이 비어 있습니다(0바이트).",
+        "gui.common.rom_too_large": "선택한 ROM 파일이 안전 한도(16 MiB)를 초과합니다({size:,}바이트).",
+        "gui.common.rom_not_file": "선택한 경로가 일반 파일이 아닙니다: {path}",
+        "gui.common.power_ac": "AC 전원 연결됨",
+        "gui.common.power_desktop": "AC 전원 (데스크톱)",
+        "gui.common.power_battery": "배터리 {pct:.0f}% (미연결)",
+        "gui.common.power_battery_low": "배터리 {pct:.0f}% — 부족! AC 연결 필요",
+        "gui.dashboard.kv_power": "전원 상태",
+        "gui.apply.mode_spi_pci_mismatch": "ROM PCI ID({rom_pci})가 현재 GPU({gpu_pci})와 다릅니다.",
+        "gui.apply.spi_low_battery_title": "배터리 잔량 부족",
+        "gui.apply.spi_battery_warn": "배터리 전원({pct:.0f}%) 상태입니다. 플래싱 전 AC 어댑터 연결을 강력 권장합니다.",
+        "gui.apply.spi_subsys_warn": "ROM Subsystem ID({rom_sub})가 현재 GPU({gpu_sub})와 다릅니다. 동일한 보드용 정식 ROM인지 확인하세요.",
+        "gui.dialog.apply.compact_note": "EnableGpuFirmware 값은 변경하지 않고 보존합니다. 드라이버 616.56 이상에서 0x11을 강제하지 않습니다.",
+        "gui.dialog.spi.battery_title": "배터리 전원 경고",
+        "gui.dialog.spi.subsys_title": "Subsystem ID 안내",
+        "gui.window.flash_close_block_title": "플래시 진행 중",
+        "gui.window.flash_close_block_msg": "정식 SPI 플래시 작업이 진행 중입니다. 지금 창을 닫으면 드라이버 복구가 중단될 수 있습니다. 완료될 때까지 기다려 주세요.",
+        "gui.monitor.state_offline": "GPU 오프라인/절전 상태 — 텔레메트리 재시도 중...",
     },
 }
 
@@ -1870,24 +2144,27 @@ def load_setting(key: str, default: object = None, settings_path: Path | None = 
 
 
 def save_setting(key: str, value: object, settings_path: Path | None = None) -> None:
-    """Atomically persist an arbitrary key into settings.json."""
+    """Atomically persist an arbitrary key into settings.json without raising on read-only paths."""
     path = _resolve_settings_path(settings_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload: dict[str, object] = {}
-    if path.exists():
-        try:
-            existing = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(existing, dict):
-                payload.update(existing)
-        except (OSError, json.JSONDecodeError, ValueError):
-            pass
-    if value is None:
-        payload.pop(key, None)
-    else:
-        payload[key] = value
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload: dict[str, object] = {}
+        if path.exists():
+            try:
+                existing = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(existing, dict):
+                    payload.update(existing)
+            except (OSError, json.JSONDecodeError, ValueError):
+                pass
+        if value is None:
+            payload.pop(key, None)
+        else:
+            payload[key] = value
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        pass
 
 
 def load_saved_language(settings_path: Path | None = None) -> str:

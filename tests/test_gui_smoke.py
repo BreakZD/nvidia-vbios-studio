@@ -189,7 +189,7 @@ def test_main_window_tabs_and_clean_close(qapp: QApplication, tmp_path: Path) ->
             "5. Live Monitor",
         ]
         assert win.tabs.count() == 5
-        actual_titles = [win.tabs.tabText(i) for i in range(win.tabs.count())]
+        actual_titles = [win.tabs.tabText(i).replace("&&", "&") for i in range(win.tabs.count())]
         assert actual_titles == expected_titles
         assert "[DRY-RUN]" in win.windowTitle()
 

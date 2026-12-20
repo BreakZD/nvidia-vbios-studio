@@ -16,10 +16,10 @@ from typing import Any
 from .i18n import tr
 from .models import GpuAdapterInfo
 from .nvapi_bridge import NvApiError, read_running_vbios
+from .paths import get_app_dir, needs_ascii_staging, nvflash_subprocess_kwargs, stage_output_for_nvflash
 from .rom_chain import PayloadError, get_family_capabilities, inspect_rom_universal
 
-_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-_DEFAULT_WORKSPACE_ROOT = Path(__file__).resolve().parent.parent
+_DEFAULT_WORKSPACE_ROOT = get_app_dir()
 _PROTECTED_FILENAMES = frozenset(
     {
         "orig_backup.rom",
@@ -205,13 +205,14 @@ def build_nvflash_save_command(
 def _default_nvflash_runner(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         cmd,
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         encoding="utf-8",
         errors="replace",
         timeout=120.0,
         check=False,
-        creationflags=_CREATE_NO_WINDOW if os.name == "nt" else 0,
+        **nvflash_subprocess_kwargs(),
     )
 
 
@@ -254,11 +255,18 @@ def extract_via_nvflash(
         return _failure_result(gpu, "nvflash", f"Refusing to overwrite protected file: {out_path}")
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = build_nvflash_save_command(exe, gpu.index, out_path)
     run_fn = runner if runner is not None else _default_nvflash_runner
 
     try:
-        proc = run_fn(cmd)
+        if runner is None and needs_ascii_staging(out_path):
+            with stage_output_for_nvflash(out_path) as (effective_out, commit_fn):
+                cmd = build_nvflash_save_command(exe, gpu.index, effective_out)
+                proc = run_fn(cmd)
+                if proc.returncode == 0:
+                    commit_fn()
+        else:
+            cmd = build_nvflash_save_command(exe, gpu.index, out_path)
+            proc = run_fn(cmd)
     except (OSError, subprocess.SubprocessError) as exc:
         return _failure_result(gpu, "nvflash", tr("extract.nvflash_failed", code=-1, detail=str(exc)))
 

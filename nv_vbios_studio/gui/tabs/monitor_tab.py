@@ -21,7 +21,15 @@ from ...gpu_probe import is_admin, poll_telemetry
 from ...i18n import tr
 from ...models import GpuAdapterInfo, TelemetrySample
 from ...reboot_manager import set_runtime_power_limit
-from ..theme import COLORS, make_card, make_kpi_tile, set_card_title, set_kpi_title
+from ..theme import (
+    COLORS,
+    install_wheel_guard,
+    make_card,
+    make_kpi_tile,
+    qt_escape_amp,
+    set_card_title,
+    set_kpi_title,
+)
 
 MAX_SAMPLES = 120
 
@@ -83,18 +91,18 @@ class MonitorTab(QWidget):
         scroll.setWidgetResizable(True)
         content = QWidget()
         root = QVBoxLayout(content)
-        root.setContentsMargins(16, 14, 16, 14)
-        root.setSpacing(12)
+        root.setContentsMargins(12, 10, 12, 10)
+        root.setSpacing(8)
 
         # Control Bar
         ctrl = QHBoxLayout()
-        ctrl.setSpacing(10)
-        self.toggle_btn = QPushButton(tr("gui.monitor.start_btn"))
+        ctrl.setSpacing(8)
+        self.toggle_btn = QPushButton(qt_escape_amp(tr("gui.monitor.start_btn")))
         self.toggle_btn.setObjectName("primaryButton")
         self.toggle_btn.clicked.connect(self.toggle_monitoring)
         ctrl.addWidget(self.toggle_btn)
 
-        self.clear_btn = QPushButton(tr("gui.monitor.clear_btn"))
+        self.clear_btn = QPushButton(qt_escape_amp(tr("gui.monitor.clear_btn")))
         self.clear_btn.clicked.connect(self.clear_history)
         ctrl.addWidget(self.clear_btn)
 
@@ -141,7 +149,6 @@ class MonitorTab(QWidget):
         self.curve_temp = self.temp_plot.plot(
             pen=pg.mkPen("#F97316", width=2.2), name=tr("gui.monitor.curve_temp")
         )
-        root.addWidget(self.temp_plot)
 
         self.clk_plot = self._make_plot(tr("gui.monitor.plot_clk_title"), "MHz")
         self.clk_legend = self.clk_plot.addLegend(offset=(10, 10))
@@ -151,12 +158,18 @@ class MonitorTab(QWidget):
         self.curve_mem = self.clk_plot.plot(
             pen=pg.mkPen("#A78BFA", width=2.0), name=tr("gui.monitor.curve_mem")
         )
-        root.addWidget(self.clk_plot)
+
+        # Side-by-side Temp & Clock charts so all 3 fit cleanly on one screen
+        lower_plots = QHBoxLayout()
+        lower_plots.setSpacing(8)
+        lower_plots.addWidget(self.temp_plot, 1)
+        lower_plots.addWidget(self.clk_plot, 1)
+        root.addLayout(lower_plots)
 
         # Safe Runtime Power Limit Control
-        self.pl_card, pl_lay = make_card(tr("gui.monitor.pl_card"))
+        self.pl_card, pl_lay = make_card(tr("gui.monitor.pl_card"), compact=True)
         pl_row = QHBoxLayout()
-        pl_row.setSpacing(10)
+        pl_row.setSpacing(8)
         self.pl_target_lbl = QLabel(tr("gui.monitor.pl_target_lbl"))
         pl_row.addWidget(self.pl_target_lbl)
         self.pl_spin = QDoubleSpinBox()
@@ -165,9 +178,10 @@ class MonitorTab(QWidget):
         self.pl_spin.setDecimals(1)
         self.pl_spin.setSuffix(" W")
         self.pl_spin.setValue(100.0)
+        install_wheel_guard(self.pl_spin)
         pl_row.addWidget(self.pl_spin)
 
-        self.pl_apply_btn = QPushButton(tr("gui.monitor.pl_apply_btn"))
+        self.pl_apply_btn = QPushButton(qt_escape_amp(tr("gui.monitor.pl_apply_btn")))
         self.pl_apply_btn.clicked.connect(self._on_apply_pl)
         pl_row.addWidget(self.pl_apply_btn)
 
@@ -191,7 +205,7 @@ class MonitorTab(QWidget):
         pw.setLabel("left", unit, color=COLORS["muted"])
         pw.setLabel("bottom", tr("gui.monitor.plot_x_label"), color=COLORS["muted"])
         pw.showGrid(x=True, y=True, alpha=0.18)
-        pw.setMinimumHeight(185)
+        pw.setMinimumHeight(155)
         pw.setMouseEnabled(x=False, y=False)
         pw.getPlotItem().getViewBox().setBorder(pg.mkPen(COLORS["border"]))
         return pw
@@ -353,6 +367,26 @@ class MonitorTab(QWidget):
             self._thread = None
 
     def _on_sample(self, sample: TelemetrySample) -> None:
+        all_none = (
+            sample.power_draw_w is None
+            and sample.temperature_c is None
+            and sample.gpu_clock_mhz is None
+            and sample.mem_clock_mhz is None
+        )
+        if all_none:
+            na = tr("gui.common.na")
+            self.state_lbl.setText(tr("gui.monitor.state_offline"))
+            self.kpi_pwr.setText(na)
+            self.kpi_tmp.setText(na)
+            self.kpi_gr.setText(na)
+            self.kpi_mem.setText(na)
+            self.kpi_util.setText("-/-")
+            self.kpi_ps.setText(na)
+            return
+
+        if not self._paused:
+            self.state_lbl.setText(tr("gui.monitor.state_running"))
+
         self._sample_seq += 1
         self._t.append(float(self._sample_seq))
         self._pwr.append(sample.power_draw_w if sample.power_draw_w is not None else 0.0)

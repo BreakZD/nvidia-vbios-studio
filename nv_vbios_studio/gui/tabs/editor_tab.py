@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -39,10 +40,13 @@ from ..theme import (
     COLORS,
     apply_badge_tone,
     extract_vbios_version,
+    install_wheel_guard,
     make_badge,
     make_banner,
     make_card,
     make_kv_row,
+    qt_escape_amp,
+    read_rom_file_safe,
     set_banner_text,
     set_card_title,
     set_kv_key,
@@ -94,31 +98,31 @@ class EditorTab(QWidget):
         scroll.setWidgetResizable(True)
         content = QWidget()
         root = QVBoxLayout(content)
-        root.setContentsMargins(16, 14, 16, 14)
-        root.setSpacing(12)
+        root.setContentsMargins(12, 10, 12, 10)
+        root.setSpacing(8)
 
-        # Quick file bar
-        self.bar_card, bar_lay = make_card(tr("gui.editor.file_card"))
+        # Quick file bar (compact 2-column metadata grid)
+        self.bar_card, bar_lay = make_card(tr("gui.editor.file_card"), compact=True)
         btn_row = QHBoxLayout()
         btn_row.setSpacing(8)
-        self.open_btn = QPushButton(tr("gui.editor.open_btn"))
+        self.open_btn = QPushButton(qt_escape_amp(tr("gui.editor.open_btn")))
         self.open_btn.setObjectName("primaryButton")
         self.open_btn.clicked.connect(self._on_open_rom)
         btn_row.addWidget(self.open_btn)
 
         edited_path = self.workspace_root / "orig_backup-edited.rom"
-        self.open_edited_btn = QPushButton(tr("gui.editor.open_edited_btn"))
+        self.open_edited_btn = QPushButton(qt_escape_amp(tr("gui.editor.open_edited_btn")))
         self.open_edited_btn.setVisible(edited_path.is_file())
         self.open_edited_btn.clicked.connect(lambda: self.load_rom_file(edited_path))
         btn_row.addWidget(self.open_edited_btn)
 
-        self.open_sidecar_btn = QPushButton(tr("gui.editor.open_sidecar_btn"))
+        self.open_sidecar_btn = QPushButton(qt_escape_amp(tr("gui.editor.open_sidecar_btn")))
         self.open_sidecar_btn.clicked.connect(self._on_open_sidecar)
         btn_row.addWidget(self.open_sidecar_btn)
         btn_row.addStretch(1)
         bar_lay.addLayout(btn_row)
 
-        # Metadata labels
+        # Metadata labels in compact 2-column grid
         self.file_lbl = QLabel(tr("gui.editor.no_file"))
         self.file_lbl.setObjectName("monoLabel")
         self.file_lbl.setWordWrap(True)
@@ -135,14 +139,20 @@ class EditorTab(QWidget):
         self.ver_lbl.setWordWrap(True)
         self.ver_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
-        self.row_file = make_kv_row(tr("gui.editor.kv_file"), self.file_lbl)
-        self.row_sha = make_kv_row(tr("gui.editor.kv_sha"), self.sha_lbl)
-        self.row_format = make_kv_row(tr("gui.editor.kv_format"), self.format_lbl)
-        self.row_ver = make_kv_row(tr("gui.editor.kv_ver"), self.ver_lbl)
-        bar_lay.addWidget(self.row_file)
-        bar_lay.addWidget(self.row_sha)
-        bar_lay.addWidget(self.row_format)
-        bar_lay.addWidget(self.row_ver)
+        self.row_file = make_kv_row(tr("gui.editor.kv_file"), self.file_lbl, key_width=95, compact=True)
+        self.row_sha = make_kv_row(tr("gui.editor.kv_sha"), self.sha_lbl, key_width=95, compact=True)
+        self.row_format = make_kv_row(tr("gui.editor.kv_format"), self.format_lbl, key_width=95, compact=True)
+        self.row_ver = make_kv_row(tr("gui.editor.kv_ver"), self.ver_lbl, key_width=95, compact=True)
+        meta_grid = QGridLayout()
+        meta_grid.setHorizontalSpacing(14)
+        meta_grid.setVerticalSpacing(2)
+        meta_grid.addWidget(self.row_file, 0, 0)
+        meta_grid.addWidget(self.row_sha, 0, 1)
+        meta_grid.addWidget(self.row_ver, 1, 0)
+        meta_grid.addWidget(self.row_format, 1, 1)
+        meta_grid.setColumnStretch(0, 1)
+        meta_grid.setColumnStretch(1, 1)
+        bar_lay.addLayout(meta_grid)
 
         # Integrity badges row
         badge_row = QHBoxLayout()
@@ -562,10 +572,9 @@ class EditorTab(QWidget):
             self.load_rom_file(Path(path_str))
 
     def load_rom_file(self, path: Path) -> None:
-        try:
-            raw = path.read_bytes()
-        except OSError as exc:
-            QMessageBox.critical(self, tr("gui.common.read_failed_title"), str(exc))
+        raw, err = read_rom_file_safe(path)
+        if raw is None:
+            QMessageBox.critical(self, tr("gui.common.read_failed_title"), err or str(path))
             return
         self.load_rom_bytes(str(path), raw)
 
@@ -707,6 +716,7 @@ class EditorTab(QWidget):
             hi = 250.0 if f.units == "W" else 105.0
             spin.setRange(lo, hi)
             spin.setSuffix(f" {f.units}")
+            install_wheel_guard(spin)
             target_val = restore_values.get(f.key, cur) if restore_values else cur
             spin.setValue(max(lo, min(hi, target_val)))
             spin.valueChanged.connect(self._update_diff_table)
