@@ -123,12 +123,12 @@ def test_version_unified_to_0_5_no_parentheses(tmp_path: Path, lang: str) -> Non
     try:
         title = win.windowTitle()
         app_lbl = win.app_title_lbl.text()
-        assert "0.5" in title
+        assert "v0.5" in title
+        assert "(v0.5)" not in title
         assert "(0.5)" not in title
-        assert "v0.5" not in title
-        assert "0.5" in app_lbl
+        assert "v0.5" in app_lbl
+        assert "(v0.5)" not in app_lbl
         assert "(0.5)" not in app_lbl
-        assert "v0.5" not in app_lbl
     finally:
         win.close()
 
@@ -297,13 +297,20 @@ def test_non_ascii_korean_path_staging_helpers_and_signature(tmp_path: Path) -> 
 def test_readonly_app_dir_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fake_ro = tmp_path / "readonly_progfiles"
     fake_ro.mkdir()
-    fake_localappdata = tmp_path / "localappdata"
     monkeypatch.setattr(paths, "get_app_dir", lambda: fake_ro)
     monkeypatch.setattr(paths, "_is_dir_writable", lambda d: False)
-    monkeypatch.setenv("LOCALAPPDATA", str(fake_localappdata))
 
-    resolved = paths.get_writable_data_dir()
-    assert resolved == fake_localappdata / "NVIDIA_VBIOS_Studio"
+    if os.name == "nt":
+        fake_localappdata = tmp_path / "localappdata"
+        monkeypatch.setenv("LOCALAPPDATA", str(fake_localappdata))
+        resolved = paths.get_writable_data_dir()
+        assert resolved == fake_localappdata / "NVIDIA_VBIOS_Studio"
+    else:
+        fake_home = tmp_path / "home"
+        fake_home.mkdir()
+        monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+        resolved = paths.get_writable_data_dir()
+        assert resolved == fake_home / ".nvidia_vbios_studio"
     assert resolved.is_dir()
 
 
@@ -383,3 +390,69 @@ def test_i18n_en_ko_placeholder_and_key_parity() -> None:
         assert set(PLACEHOLDER_RE.findall(en[key])) == set(PLACEHOLDER_RE.findall(ko[key])), (
             f"Placeholder mismatch for {key}"
         )
+
+
+def test_tooltip_delay_1s_and_live_retranslation(tmp_path: Path) -> None:
+    from PySide6.QtWidgets import QStyle
+
+    from nv_vbios_studio.gui.theme import TOOLTIP_WAKEUP_DELAY_MS, TooltipDelayStyle
+
+    app = _get_app()
+    win = MainWindow(
+        dry_run=True,
+        auto_probe=False,
+        language="en",
+        settings_path=tmp_path / "settings.json",
+        loader=VbiosRegistryLoader(InMemoryRegistryBackend()),
+        runonce=diagnostics.InMemoryRunOnceBackend(),
+    )
+    try:
+        assert isinstance(app.style(), TooltipDelayStyle)
+        assert app.style().styleHint(QStyle.StyleHint.SH_ToolTip_WakeUpDelay) == TOOLTIP_WAKEUP_DELAY_MS == 1000
+
+        assert win.hdr_gpu_lbl.toolTip() != ""
+        assert not HANGUL_RE.search(win.hdr_gpu_lbl.toolTip())
+        assert win.dashboard_tab.extract_spi_btn.toolTip() != ""
+        assert win.editor_tab.send_apply_btn.toolTip() != ""
+        assert win.apply_tab.apply_btn.toolTip() != ""
+        assert win.verify_tab.verify_btn.toolTip() != ""
+        assert win.monitor_tab.toggle_btn.toolTip() != ""
+
+        set_language("ko", persist=False)
+        win.retranslate_ui()
+        assert HANGUL_RE.search(win.hdr_gpu_lbl.toolTip())
+        assert HANGUL_RE.search(win.dashboard_tab.extract_spi_btn.toolTip())
+        assert HANGUL_RE.search(win.editor_tab.send_apply_btn.toolTip())
+        assert HANGUL_RE.search(win.apply_tab.apply_btn.toolTip())
+        assert HANGUL_RE.search(win.verify_tab.verify_btn.toolTip())
+        assert HANGUL_RE.search(win.monitor_tab.toggle_btn.toolTip())
+    finally:
+        win.close()
+
+
+def test_admin_relaunch_emits_and_closes_old_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from nv_vbios_studio.gui.tabs import dashboard_tab as dt_mod
+
+    _get_app()
+    win = MainWindow(
+        dry_run=True,
+        auto_probe=False,
+        settings_path=tmp_path / "settings.json",
+        loader=VbiosRegistryLoader(InMemoryRegistryBackend()),
+        runonce=diagnostics.InMemoryRunOnceBackend(),
+    )
+    try:
+        emitted: list[bool] = []
+        win.dashboard_tab.relaunch_succeeded.connect(lambda: emitted.append(True))
+        monkeypatch.setattr(dt_mod, "relaunch_as_admin", lambda: True)
+        # Prevent actual QApplication.quit during pytest
+        monkeypatch.setattr("nv_vbios_studio.gui.main_window.QTimer.singleShot", lambda *a, **kw: None)
+
+        win.dashboard_tab._on_relaunch_admin()
+        assert emitted == [True]
+        assert win._closed is True
+    finally:
+        if not win._closed:
+            win.close()

@@ -198,6 +198,22 @@ class MonitorTab(QWidget):
 
         scroll.setWidget(content)
         outer.addWidget(scroll)
+        self._apply_tooltips()
+
+    def _apply_tooltips(self) -> None:
+        self.toggle_btn.setToolTip(tr("tip.mon.toggle"))
+        self.clear_btn.setToolTip(tr("tip.mon.clear"))
+        self.throttle_lbl.setToolTip(tr("tip.mon.throttle"))
+        self.tile_pwr.setToolTip(tr("tip.mon.kpi_pwr"))
+        self.tile_tmp.setToolTip(tr("tip.mon.kpi_tmp"))
+        self.tile_gr.setToolTip(tr("tip.mon.kpi_gr"))
+        self.tile_mem.setToolTip(tr("tip.mon.kpi_mem"))
+        self.tile_util.setToolTip(tr("tip.mon.kpi_util"))
+        self.tile_ps.setToolTip(tr("tip.mon.kpi_ps"))
+        self.pwr_plot.setToolTip(tr("tip.mon.plot_pwr"))
+        self.temp_plot.setToolTip(tr("tip.mon.plot_temp"))
+        self.clk_plot.setToolTip(tr("tip.mon.plot_clk"))
+        self.pl_card.setToolTip(tr("tip.mon.pl_control"))
 
     def _make_plot(self, title: str, unit: str) -> pg.PlotWidget:
         pw = pg.PlotWidget()
@@ -263,6 +279,7 @@ class MonitorTab(QWidget):
         self.pl_apply_btn.setText(tr("gui.monitor.pl_apply_btn"))
         self.pl_note.setText(tr("gui.monitor.pl_note"))
         self._refresh_pl_range_label()
+        self._apply_tooltips()
 
     def _refresh_pl_range_label(self) -> None:
         gpu = self._gpu

@@ -427,7 +427,36 @@ class ApplyTab(QWidget):
 
         scroll.setWidget(content)
         outer.addWidget(scroll)
+        self._apply_tooltips()
         self.run_preflight()
+
+    def _apply_tooltips(self) -> None:
+        self.tgt_card.setToolTip(tr("tip.apply.target"))
+        self.row_chain.setToolTip(tr("tip.apply.chain"))
+        self.row_fw_policy.setToolTip(tr("tip.apply.fw_policy"))
+        self.sig_status_badge.setToolTip(tr("tip.apply.sig_badge"))
+        self.sig_verify_btn.setToolTip(tr("tip.apply.sig_verify"))
+        self.mode_flashless_radio.setToolTip(tr("tip.apply.mode_flashless"))
+        self.mode_spi_radio.setToolTip(tr("tip.apply.mode_spi"))
+        pf_tip_keys = (
+            "tip.apply.pf1",
+            "tip.apply.pf2",
+            "tip.apply.pf3",
+            "tip.apply.pf4",
+            "tip.apply.pf5",
+            "tip.apply.pf6",
+            "tip.apply.pf7",
+        )
+        for (badge, t_lbl, d_lbl), tk in zip(self._preflight_widgets, pf_tip_keys):
+            tip_txt = tr(tk)
+            badge.setToolTip(tip_txt)
+            t_lbl.setToolTip(tip_txt)
+            d_lbl.setToolTip(tip_txt)
+        self.apply_btn.setToolTip(tr("tip.apply.apply_btn"))
+        self.spi_flash_btn.setToolTip(tr("tip.apply.spi_btn"))
+        self.unload_btn.setToolTip(tr("tip.apply.unload_btn"))
+        self.recovery_btn.setToolTip(tr("tip.apply.recovery_btn"))
+        self.log_console.setToolTip(tr("tip.apply.console"))
 
     def retranslate_ui(self) -> None:
         """Retranslate all Apply tab elements while preserving staged ROM and logs."""
@@ -470,6 +499,7 @@ class ApplyTab(QWidget):
         set_card_title(self.log_card, tr("gui.apply.log_card"))
         self.clear_log_btn.setText(qt_escape_amp(tr("gui.apply.clear_log_btn")))
         self.log_console.setPlaceholderText(tr("gui.apply.log_placeholder"))
+        self._apply_tooltips()
 
         if self._rom_bytes is None:
             self.target_file_lbl.setText(tr("gui.apply.no_target"))
@@ -1273,14 +1303,14 @@ class ApplyTab(QWidget):
         b_def = f"{self._gpu.power_default_limit_w:.1f}W" if self._gpu.power_default_limit_w is not None else na
         b_max = f"{self._gpu.power_max_limit_w:.1f}W" if self._gpu.power_max_limit_w is not None else na
         before_pwr = (
-            f"Default {b_def} / Max {b_max}"
+            tr("gui.apply.power_pair", d=b_def, m=b_max)
             if (self._gpu.power_default_limit_w is not None or self._gpu.power_max_limit_w is not None)
             else na
         )
         exp_def = self._rom_meta.get("expected_power_default_w")
         exp_max = self._rom_meta.get("expected_power_max_w")
         after_pwr = (
-            f"Default {exp_def:.1f}W / Max {exp_max:.1f}W"
+            tr("gui.apply.power_pair", d=f"{exp_def:.1f}W", m=f"{exp_max:.1f}W")
             if (exp_def is not None and exp_max is not None)
             else tr("gui.apply.after_pwr_rom_policy")
         )

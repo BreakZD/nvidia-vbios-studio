@@ -7,6 +7,7 @@ from typing import Any
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
     QFrame,
     QHBoxLayout,
@@ -47,6 +48,7 @@ from .theme import (
     apply_badge_tone,
     default_workspace_root,
     get_app_icon,
+    install_tooltip_delay_style,
     install_wheel_guard,
     make_badge,
     qt_escape_amp,
@@ -120,6 +122,9 @@ class MainWindow(QMainWindow):
 
         self.resize(1240, 860)
         self.setMinimumSize(1060, 720)
+        app_inst = QApplication.instance()
+        if isinstance(app_inst, QApplication):
+            install_tooltip_delay_style(app_inst)
         app_icon = get_app_icon()
         if not app_icon.isNull():
             self.setWindowIcon(app_icon)
@@ -238,7 +243,20 @@ class MainWindow(QMainWindow):
 
         sb = QStatusBar()
         self.setStatusBar(sb)
+        self._apply_tooltips()
         self._show_ready_status()
+
+    def _apply_tooltips(self) -> None:
+        self.hdr_gpu_lbl.setToolTip(tr("tip.hdr.gpu"))
+        self.hdr_driver_pill.setToolTip(tr("tip.hdr.driver"))
+        self.hdr_regkey_pill.setToolTip(tr("tip.hdr.regkey"))
+        self.hdr_override_pill.setToolTip(tr("tip.hdr.override"))
+        self.lang_combo.setToolTip(tr("gui.window.lang_tooltip"))
+        self.tabs.setTabToolTip(self.TAB_DASHBOARD, tr("tip.tab.dashboard"))
+        self.tabs.setTabToolTip(self.TAB_EDITOR, tr("tip.tab.editor"))
+        self.tabs.setTabToolTip(self.TAB_APPLY, tr("tip.tab.apply"))
+        self.tabs.setTabToolTip(self.TAB_VERIFY, tr("tip.tab.verify"))
+        self.tabs.setTabToolTip(self.TAB_MONITOR, tr("tip.tab.monitor"))
 
     def _sync_lang_combo(self) -> None:
         cur = get_language()
@@ -296,6 +314,7 @@ class MainWindow(QMainWindow):
         self.tabs.setTabText(self.TAB_APPLY, qt_escape_amp(tr("gui.tab.apply")))
         self.tabs.setTabText(self.TAB_VERIFY, qt_escape_amp(tr("gui.tab.verify")))
         self.tabs.setTabText(self.TAB_MONITOR, qt_escape_amp(tr("gui.tab.monitor")))
+        self._apply_tooltips()
 
         self.dashboard_tab.retranslate_ui()
         self.editor_tab.retranslate_ui()
@@ -310,6 +329,7 @@ class MainWindow(QMainWindow):
         self.dashboard_tab.gpu_selected.connect(self._on_gpu_selected)
         self.dashboard_tab.rom_loaded.connect(self._on_rom_loaded_from_dashboard)
         self.dashboard_tab.status_message.connect(self._set_status)
+        self.dashboard_tab.relaunch_succeeded.connect(self._on_relaunch_succeeded)
 
         self.editor_tab.send_to_apply.connect(self._on_send_to_apply)
         self.editor_tab.status_message.connect(self._set_status)
@@ -480,6 +500,14 @@ class MainWindow(QMainWindow):
     def _on_tab_changed(self, index: int) -> None:
         if index != self.TAB_MONITOR:
             self.monitor_tab.pause_monitoring()
+
+    def _on_relaunch_succeeded(self) -> None:
+        if self.apply_tab.is_flash_in_flight:
+            return
+        self.close()
+        app_inst = QApplication.instance()
+        if app_inst is not None:
+            QTimer.singleShot(50, app_inst.quit)
 
     def closeEvent(self, event) -> None:  # noqa: N802
         if self.apply_tab.is_flash_in_flight:

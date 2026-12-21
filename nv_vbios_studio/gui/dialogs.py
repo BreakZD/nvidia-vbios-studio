@@ -202,6 +202,7 @@ class ApplyConfirmationDialog(QDialog):
             tr("gui.dialog.apply.auto_reboot"), bold=True, font_size=12
         )
         self.auto_reboot_checkbox.setChecked(True)
+        self.auto_reboot_checkbox.setToolTip(tr("tip.dlg.auto_reboot"))
         rb_lay.addWidget(self.auto_reboot_checkbox)
         right.addWidget(rb_card)
         cols.addLayout(right, 10)
@@ -218,6 +219,7 @@ class ApplyConfirmationDialog(QDialog):
         self.confirm_btn.setObjectName("primaryButton")
         self.confirm_btn.setMinimumHeight(34)
         self.confirm_btn.setEnabled(False)
+        self.confirm_btn.setToolTip(tr("tip.dlg.confirm_apply"))
         self.confirm_btn.clicked.connect(self.accept)
         btn_row.addWidget(self.cancel_btn)
         btn_row.addWidget(self.confirm_btn)
@@ -384,9 +386,9 @@ class SpiFlashConfirmationDialog(QDialog):
                 compact=True,
             )
         )
-        sum_lay.addWidget(
-            make_kv_row(tr("gui.dialog.spi.kv_cmd"), command_preview, mono=True, key_width=105, compact=True)
-        )
+        cmd_row = make_kv_row(tr("gui.dialog.spi.kv_cmd"), command_preview, mono=True, key_width=105, compact=True)
+        cmd_row.setToolTip(tr("tip.dlg.spi_cmd"))
+        sum_lay.addWidget(cmd_row)
         left.addWidget(sum_card)
 
         drv_banner, _ = make_banner(
@@ -452,6 +454,7 @@ class SpiFlashConfirmationDialog(QDialog):
             tr("gui.dialog.spi.auto_reboot"), bold=True, font_size=12
         )
         self.auto_reboot_checkbox.setChecked(True)
+        self.auto_reboot_checkbox.setToolTip(tr("tip.dlg.auto_reboot"))
         rb_lay.addWidget(self.auto_reboot_checkbox)
         right.addWidget(rb_card)
         cols.addLayout(right, 10)
@@ -468,6 +471,7 @@ class SpiFlashConfirmationDialog(QDialog):
         self.confirm_btn.setObjectName("dangerButton")
         self.confirm_btn.setMinimumHeight(34)
         self.confirm_btn.setEnabled(False)
+        self.confirm_btn.setToolTip(tr("tip.dlg.confirm_spi"))
         self.confirm_btn.clicked.connect(self.accept)
         btn_row.addWidget(self.cancel_btn)
         btn_row.addWidget(self.confirm_btn)

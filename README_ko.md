@@ -1,6 +1,6 @@
 [English](README.md) | **한국어**
 
-# NVIDIA VBIOS Studio 0.5
+# NVIDIA VBIOS Studio v0.5
 
 **GTX 10 시리즈(Pascal)부터 향후 RTX 60 시리즈+까지** 지원하는 **다세대 NVIDIA VBIOS 추출기 · 범용 읽기 전용 ROM 검사기 · GB20x 플래시리스 VBIOS 편집기 · 안전 레지스트리 로더 · 재부팅 검증 데스크톱 도구**입니다.
 

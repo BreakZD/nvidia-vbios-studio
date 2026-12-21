@@ -63,6 +63,7 @@ class DashboardTab(QWidget):
     refresh_requested = Signal()
     status_message = Signal(str)
     gpu_selected = Signal(int)  # emitted with GPU index when user switches combo
+    relaunch_succeeded = Signal()
 
     def __init__(
         self,
@@ -364,6 +365,42 @@ class DashboardTab(QWidget):
 
         scroll.setWidget(content)
         outer.addWidget(scroll)
+        self._apply_tooltips()
+
+    def _apply_tooltips(self) -> None:
+        self.gpu_combo.setToolTip(tr("tip.dash.gpu_select"))
+        self.row_pci.setToolTip(tr("tip.dash.pci"))
+        self.row_subsys.setToolTip(tr("tip.dash.subsys"))
+        self.row_vbios.setToolTip(tr("tip.dash.vbios"))
+        self.row_driver.setToolTip(tr("tip.dash.driver"))
+        self.row_active_key.setToolTip(tr("tip.dash.active_key"))
+        self.row_stale_keys.setToolTip(tr("tip.dash.stale_keys"))
+        self.row_override.setToolTip(tr("tip.dash.override"))
+        self.row_fw.setToolTip(tr("tip.dash.fw"))
+        self.row_fs.setToolTip(tr("tip.dash.fast_startup"))
+        self.row_admin.setToolTip(tr("tip.dash.admin"))
+        self.row_power.setToolTip(tr("tip.dash.power"))
+        self.refresh_btn.setToolTip(tr("tip.dash.refresh"))
+        self.elevate_btn.setToolTip(tr("tip.dash.elevate"))
+        self.compat_extract_lbl.setToolTip(tr("tip.dash.compat_extract"))
+        self.compat_extract_badge.setToolTip(tr("tip.dash.compat_extract"))
+        self.compat_inspect_lbl.setToolTip(tr("tip.dash.compat_inspect"))
+        self.compat_inspect_badge.setToolTip(tr("tip.dash.compat_inspect"))
+        self.compat_edit_lbl.setToolTip(tr("tip.dash.compat_edit"))
+        self.compat_edit_badge.setToolTip(tr("tip.dash.compat_edit"))
+        self.compat_load_lbl.setToolTip(tr("tip.dash.compat_load"))
+        self.compat_load_badge.setToolTip(tr("tip.dash.compat_load"))
+        self.tile_def.setToolTip(tr("tip.dash.kpi_default"))
+        self.tile_min.setToolTip(tr("tip.dash.kpi_min"))
+        self.tile_max.setToolTip(tr("tip.dash.kpi_max"))
+        self.tile_enf.setToolTip(tr("tip.dash.kpi_enforced"))
+        self.tile_tmp.setToolTip(tr("tip.dash.kpi_temp"))
+        self.extract_nvapi_btn.setToolTip(tr("tip.dash.extract_nvapi"))
+        self.extract_spi_btn.setToolTip(tr("tip.dash.extract_spi"))
+        self.open_rom_btn.setToolTip(tr("tip.dash.open_rom"))
+        self.nvflash_browse_btn.setToolTip(tr("tip.dash.nvflash"))
+        self.nvflash_path_lbl.setToolTip(tr("tip.dash.nvflash"))
+        self.vault_table.setToolTip(tr("tip.dash.vault"))
 
     def _apply_vault_headers(self) -> None:
         self.vault_table.setHorizontalHeaderLabels(
@@ -531,6 +568,7 @@ class DashboardTab(QWidget):
 
         self.update_state(self._gpu, self._reg_status)
         self.refresh_backup_vault()
+        self._apply_tooltips()
 
     def update_state(self, gpu: GpuAdapterInfo | None, reg_status: dict[str, Any] | None) -> None:
         self._gpu = gpu
@@ -622,7 +660,8 @@ class DashboardTab(QWidget):
             apply_badge_tone(self.override_badge, "muted", tr("gui.dashboard.override_off"))
 
         fw_state = self._reg_status.get("enable_gpu_firmware", "absent")
-        apply_badge_tone(self.fw_badge, "cyan", tr("gui.dashboard.fw_preserved", state=fw_state))
+        fw_display = tr("gui.common.none") if fw_state == "absent" else str(fw_state)
+        apply_badge_tone(self.fw_badge, "cyan", tr("gui.dashboard.fw_preserved", state=fw_display))
 
         # Fast startup
         if gpu.fast_startup_enabled is True:
@@ -870,6 +909,7 @@ class DashboardTab(QWidget):
         ok = relaunch_as_admin()
         if ok:
             self.status_message.emit(tr("gui.dashboard.status_elevated"))
+            self.relaunch_succeeded.emit()
         else:
             QMessageBox.warning(
                 self,

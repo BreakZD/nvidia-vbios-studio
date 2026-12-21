@@ -10,11 +10,14 @@ from typing import Iterable
 from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QProxyStyle,
     QSizePolicy,
+    QStyle,
     QVBoxLayout,
     QWidget,
 )
@@ -23,6 +26,7 @@ from ..i18n import tr
 from ..paths import get_resource_dir, get_writable_data_dir
 
 MAX_ROM_SIZE_BYTES = 16 * 1024 * 1024
+TOOLTIP_WAKEUP_DELAY_MS = 1000
 
 COLORS = {
     "bg": "#111418",
@@ -433,8 +437,9 @@ QToolTip {{
     background-color: {COLORS['elevated']};
     color: {COLORS['text']};
     border: 1px solid {COLORS['border_strong']};
-    padding: 5px;
-    font-size: 11px;
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 12px;
 }}
 """
 
@@ -810,6 +815,33 @@ def read_rom_file_safe(path: Path) -> tuple[bytes | None, str | None]:
         return path.read_bytes(), None
     except OSError as exc:
         return None, str(exc)
+
+
+class TooltipDelayStyle(QProxyStyle):
+    """Qt style wrapper enforcing a consistent tooltip hover delay (default 1000 ms)."""
+
+    def __init__(self, base_style=None, delay_ms: int = TOOLTIP_WAKEUP_DELAY_MS) -> None:
+        super().__init__(base_style)
+        self._delay_ms = max(0, int(delay_ms))
+
+    def styleHint(self, hint, option=None, widget=None, returnData=None):  # noqa: N802, N803
+        if hint == QStyle.StyleHint.SH_ToolTip_WakeUpDelay:
+            return self._delay_ms
+        return super().styleHint(hint, option, widget, returnData)
+
+
+def install_tooltip_delay_style(
+    app: QApplication,
+    delay_ms: int = TOOLTIP_WAKEUP_DELAY_MS,
+) -> TooltipDelayStyle:
+    """Install ``TooltipDelayStyle`` on ``app`` if not already active."""
+    current = app.style()
+    if isinstance(current, TooltipDelayStyle):
+        current._delay_ms = max(0, int(delay_ms))
+        return current
+    wrapper = TooltipDelayStyle(delay_ms=delay_ms)
+    app.setStyle(wrapper)
+    return wrapper
 
 
 def default_workspace_root() -> Path:

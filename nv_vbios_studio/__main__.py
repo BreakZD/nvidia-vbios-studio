@@ -247,9 +247,10 @@ def main(argv: list[str] | None = None) -> int:
     from PySide6.QtWidgets import QApplication
 
     from .gui.main_window import MainWindow
-    from .gui.theme import get_app_icon
+    from .gui.theme import get_app_icon, install_tooltip_delay_style
 
     app = QApplication(sys.argv)
+    install_tooltip_delay_style(app)
     app.setApplicationName("NVIDIA VBIOS Studio")
     app.setApplicationVersion(__version__)
     app_icon = get_app_icon()

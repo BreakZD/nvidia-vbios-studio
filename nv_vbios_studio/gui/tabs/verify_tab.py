@@ -154,8 +154,10 @@ class VerifyTab(QWidget):
         self.pwr_table.verticalHeader().setVisible(False)
         self.pwr_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.pwr_table.setAlternatingRowColors(True)
-        for r, name in enumerate(("Default Power Limit (W)", "Max Power Limit (W)", "Enforced Power Limit (W)")):
-            self.pwr_table.setItem(r, 0, QTableWidgetItem(name))
+        for r, key in enumerate(
+            ("gui.verify.pwr_row_default", "gui.verify.pwr_row_max", "gui.verify.pwr_row_enforced")
+        ):
+            self.pwr_table.setItem(r, 0, QTableWidgetItem(tr(key)))
             for c in (1, 2, 3):
                 self.pwr_table.setItem(r, c, QTableWidgetItem("-"))
         self.pwr_table.setMinimumHeight(124)
@@ -181,6 +183,28 @@ class VerifyTab(QWidget):
 
         scroll.setWidget(content)
         outer.addWidget(scroll)
+        self._apply_tooltips()
+
+    def _apply_tooltips(self) -> None:
+        self.verify_btn.setToolTip(tr("tip.verify.run"))
+        self.rollback_btn.setToolTip(tr("tip.verify.rollback"))
+        self.export_btn.setToolTip(tr("tip.verify.export"))
+        card_tips = (
+            "tip.verify.card1",
+            "tip.verify.card2",
+            "tip.verify.card3",
+            "tip.verify.card4",
+            "tip.verify.card5",
+            "tip.verify.card6",
+        )
+        for (t_lbl, badge, sum_lbl, _), tk in zip(self._check_cards, card_tips):
+            tip_txt = tr(tk)
+            t_lbl.setToolTip(tip_txt)
+            badge.setToolTip(tip_txt)
+            sum_lbl.setToolTip(tip_txt)
+        self.pwr_card.setToolTip(tr("tip.verify.pwr_table"))
+        self.rc_card.setToolTip(tr("tip.verify.rc"))
+        self.ev_card.setToolTip(tr("tip.verify.ev"))
 
     def _apply_pwr_headers(self) -> None:
         self.pwr_table.setHorizontalHeaderLabels(
@@ -204,9 +228,14 @@ class VerifyTab(QWidget):
 
         set_card_title(self.pwr_card, tr("gui.verify.pwr_card"))
         self._apply_pwr_headers()
+        for r, key in enumerate(
+            ("gui.verify.pwr_row_default", "gui.verify.pwr_row_max", "gui.verify.pwr_row_enforced")
+        ):
+            self.pwr_table.setItem(r, 0, QTableWidgetItem(tr(key)))
         set_card_title(self.rc_card, tr("gui.verify.rc_card"))
         self.rc_text.setPlaceholderText(tr("gui.verify.rc_placeholder"))
         set_card_title(self.ev_card, tr("gui.verify.ev_card"))
+        self._apply_tooltips()
 
         if self._last_report is None:
             self.overall_title_lbl.setText(tr("gui.verify.overall_init_title"))

@@ -306,6 +306,19 @@ class EditorTab(QWidget):
         root.addStretch(1)
         scroll.setWidget(content)
         outer.addWidget(scroll)
+        self._apply_tooltips()
+
+    def _apply_tooltips(self) -> None:
+        self.open_btn.setToolTip(tr("tip.edit.open"))
+        self.open_sidecar_btn.setToolTip(tr("tip.edit.sidecar"))
+        self.badge_obj_sha.setToolTip(tr("tip.edit.obj_sha"))
+        self.badge_dir_sha.setToolTip(tr("tip.edit.dir_sha"))
+        self.badge_csum.setToolTip(tr("tip.edit.csum"))
+        self.ro_card.setToolTip(tr("tip.edit.ro_card"))
+        self.diff_card.setToolTip(tr("tip.edit.diff_card"))
+        self.reset_btn.setToolTip(tr("tip.edit.reset"))
+        self.save_btn.setToolTip(tr("tip.edit.save"))
+        self.send_apply_btn.setToolTip(tr("tip.edit.send_apply"))
 
     def _apply_ro_headers(self) -> None:
         self.ro_table.setHorizontalHeaderLabels(
@@ -472,6 +485,7 @@ class EditorTab(QWidget):
         self.reset_btn.setText(tr("gui.editor.reset_btn"))
         self.save_btn.setText(tr("gui.editor.save_btn"))
         self.send_apply_btn.setText(tr("gui.editor.send_apply_btn"))
+        self._apply_tooltips()
 
         set_banner_text(self.ver_warn_banner, self.ver_warn_lbl.text(), tr("gui.editor.ver_warn_title"))
         set_banner_text(self.oem_warn_banner, self.oem_warn_lbl.text(), tr("gui.editor.oem_warn_title"))
@@ -634,7 +648,9 @@ class EditorTab(QWidget):
                 if uni_ver:
                     self.ver_lbl.setText(str(uni_ver))
                 fam = uni_info.get("family") or tr("gui.common.unclassified")
-                self.status_message.emit(tr("gui.editor.status_loaded", name=name, fmt=f"{fam} (read-only)"))
+                self.status_message.emit(
+                    tr("gui.editor.status_loaded", name=name, fmt=tr("gui.editor.readonly_tag", fam=fam))
+                )
             else:
                 self._set_universal_mode(False)
                 self.format_lbl.setText(tr("gui.editor.unsupported_fmt", err=exc))

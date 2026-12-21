@@ -1,6 +1,6 @@
 **English** | [한국어](README_ko.md)
 
-# NVIDIA VBIOS Studio 0.5
+# NVIDIA VBIOS Studio v0.5
 
 A **multi-generation NVIDIA VBIOS extractor, universal read-only ROM inspector, GB20x flashless VBIOS editor, safe registry loader, and post-reboot verifier** desktop application covering **GTX 10-series (Pascal) through future RTX 60-series+**.
 

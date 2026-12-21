@@ -6,6 +6,7 @@ import ctypes
 import os
 import subprocess
 import sys
+from pathlib import Path
 from typing import Sequence
 
 from .gpu_probe import is_admin as _is_admin
@@ -33,7 +34,11 @@ def relaunch_as_admin(args: Sequence[str] | None = None) -> bool:
         params = subprocess.list2cmdline(cmd_args)
     else:
         exe = sys.executable
-        params = subprocess.list2cmdline([os.path.abspath(sys.argv[0]), *cmd_args])
+        entry = Path(sys.argv[0])
+        if entry.name == "__main__.py":
+            params = subprocess.list2cmdline(["-m", "nv_vbios_studio", *cmd_args])
+        else:
+            params = subprocess.list2cmdline([os.path.abspath(sys.argv[0]), *cmd_args])
 
     rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, params, os.getcwd(), 1)
     return int(rc) > 32
