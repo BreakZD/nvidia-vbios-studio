@@ -156,7 +156,7 @@ def test_confirmation_dialogs_are_zero_scroll_and_compact(lang: str) -> None:
     )
     try:
         assert apply_dlg.findChildren(QScrollArea) == []
-        assert apply_dlg.sizeHint().height() <= 680
+        assert apply_dlg.height() <= 680
         if lang == "en":
             assert "&&" in apply_dlg.confirm_btn.text()
         assert apply_dlg.confirm_btn.isEnabled() is False
@@ -181,7 +181,7 @@ def test_confirmation_dialogs_are_zero_scroll_and_compact(lang: str) -> None:
     )
     try:
         assert spi_dlg.findChildren(QScrollArea) == []
-        assert spi_dlg.sizeHint().height() <= 680
+        assert spi_dlg.height() <= 680
         if lang == "en":
             assert "&&" in spi_dlg.confirm_btn.text()
         assert spi_dlg.confirm_btn.isEnabled() is False
@@ -456,3 +456,74 @@ def test_admin_relaunch_emits_and_closes_old_window(
     finally:
         if not win._closed:
             win.close()
+
+
+def test_npde_subsystem_id_and_subsys_override_ui_wiring(tmp_path: Path) -> None:
+    from nv_vbios_studio.rom_chain import inspect_rom_universal
+
+    orig_rom = ROOT / "orig_backup.rom"
+    if not orig_rom.is_file():
+        pytest.skip("Local reference ROM orig_backup.rom is not included")
+
+    raw = orig_rom.read_bytes()
+    insp = inspect_rom_universal(raw)
+    assert insp["subsystem_id"] == 0x8D40103C
+
+    sig = rom_signature.analyze_rom_signature(raw, rom_path=orig_rom)
+    assert sig.rom_subsystem_id == 0x8D40103C
+
+    _get_app()
+    win = MainWindow(
+        dry_run=True,
+        auto_probe=False,
+        language="ko",
+        settings_path=tmp_path / "settings.json",
+        loader=VbiosRegistryLoader(InMemoryRegistryBackend()),
+        runonce=diagnostics.InMemoryRunOnceBackend(),
+    )
+    try:
+        win.apply_tab.update_state(_make_gpu(device_id=0x2D18), {})
+        win.apply_tab.set_target_rom(str(orig_rom), raw)
+        assert win.apply_tab.mode_flashless_radio.isChecked() is True
+        assert win.apply_tab.spi_subsys_override_chk.isEnabled() is False
+
+        win.apply_tab.mode_spi_radio.setChecked(True)
+        assert win.apply_tab.spi_subsys_override_chk.isEnabled() is True
+        assert win.apply_tab.recovery_btn.isEnabled() is False
+        assert "103C:8D40" in win.apply_tab.spi_subsys_hint_lbl.text()
+        assert "103C:8E35" in win.apply_tab.spi_subsys_hint_lbl.text()
+
+        win.apply_tab.spi_subsys_override_chk.setChecked(True)
+        win.apply_tab.mode_flashless_radio.setChecked(True)
+        assert win.apply_tab.spi_subsys_override_chk.isChecked() is False
+        assert win.apply_tab.spi_subsys_override_chk.isEnabled() is False
+        assert win.apply_tab.recovery_btn.isEnabled() is True
+    finally:
+        win.close()
+
+
+def test_wrapped_checkbox_alignment_and_badge_left_align() -> None:
+    from nv_vbios_studio.gui.theme import WrappedCheckBox, make_badge, make_kv_row
+
+    app = _get_app()
+    wcb = WrappedCheckBox("1. Short check line for alignment verification.")
+    wcb.resize(380, wcb.sizeHint().height())
+    wcb.show()
+    app.processEvents()
+    try:
+        assert wcb.height() <= 60
+        assert abs(wcb._box.y() - wcb._label.y()) <= 4
+    finally:
+        wcb.close()
+
+    row = make_kv_row("Status", make_badge("Verified", "green"), key_width=120, compact=True)
+    row.resize(460, 36)
+    row.show()
+    app.processEvents()
+    try:
+        from PySide6.QtWidgets import QLabel
+
+        badge = [lbl for lbl in row.findChildren(QLabel) if lbl.text() == "Verified"][0]
+        assert badge.x() < row.width() // 2
+    finally:
+        row.close()

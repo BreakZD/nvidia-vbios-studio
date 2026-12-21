@@ -65,6 +65,7 @@ from ..theme import (
     COLORS,
     apply_badge_tone,
     extract_vbios_version,
+    format_subsys_id,
     make_badge,
     make_banner,
     make_card,
@@ -101,6 +102,7 @@ class _SpiFlashWorker(QObject):
         runonce_backend: RunOnceBackend,
         runonce_cmd: str,
         dry_run: bool,
+        allow_subsys_override: bool = False,
     ) -> None:
         super().__init__()
         self._gpu = gpu
@@ -113,6 +115,7 @@ class _SpiFlashWorker(QObject):
         self._runonce_backend = runonce_backend
         self._runonce_cmd = runonce_cmd
         self._dry_run = dry_run
+        self._allow_subsys_override = allow_subsys_override
 
     def run(self) -> None:
         try:
@@ -127,6 +130,7 @@ class _SpiFlashWorker(QObject):
                 runonce_backend=self._runonce_backend,
                 runonce_cmd=self._runonce_cmd,
                 dry_run=self._dry_run,
+                allow_subsys_override=self._allow_subsys_override,
                 line_callback=self.log_line.emit,
             )
         except Exception as exc:
@@ -213,8 +217,8 @@ class ApplyTab(QWidget):
         scroll.setWidgetResizable(True)
         content = QWidget()
         root = QVBoxLayout(content)
-        root.setContentsMargins(12, 10, 12, 10)
-        root.setSpacing(8)
+        root.setContentsMargins(14, 12, 14, 12)
+        root.setSpacing(10)
 
         if self.dry_run:
             self._dry_run_banner, _ = make_banner(
@@ -225,13 +229,13 @@ class ApplyTab(QWidget):
             )
             root.addWidget(self._dry_run_banner)
 
-        # Compact 2-column upper layout so action buttons & console are immediately visible
+        # Balanced symmetric 2-column upper layout
         upper_cols = QHBoxLayout()
-        upper_cols.setSpacing(10)
+        upper_cols.setSpacing(12)
         left_col = QVBoxLayout()
-        left_col.setSpacing(8)
+        left_col.setSpacing(10)
         right_col = QVBoxLayout()
-        right_col.setSpacing(8)
+        right_col.setSpacing(10)
 
         # Target ROM & Extracted Chain Card
         self.tgt_card, tgt_lay = make_card(tr("gui.apply.target_card"), compact=True)
@@ -265,14 +269,14 @@ class ApplyTab(QWidget):
         self.chain_sha_lbl.setWordWrap(True)
         self.chain_sha_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.fw_policy_lbl = QLabel(tr("gui.apply.fw_policy_text"))
-        self.fw_policy_lbl.setStyleSheet(f"color: {COLORS['cyan']}; font-size: 11px; font-weight: 600;")
+        self.fw_policy_lbl.setStyleSheet(f"color: {COLORS['accent']}; font-size: 11px; font-weight: 600;")
         self.fw_policy_lbl.setWordWrap(True)
 
-        self.row_target = make_kv_row(tr("gui.apply.kv_target"), self.target_file_lbl, key_width=105, compact=True)
-        self.row_ver = make_kv_row(tr("gui.apply.kv_ver"), self.target_ver_lbl, key_width=105, compact=True)
-        self.row_chain = make_kv_row(tr("gui.apply.kv_chain"), self.chain_range_lbl, key_width=105, compact=True)
-        self.row_sha = make_kv_row(tr("gui.apply.kv_sha"), self.chain_sha_lbl, key_width=105, compact=True)
-        self.row_fw_policy = make_kv_row(tr("gui.apply.kv_fw_policy"), self.fw_policy_lbl, key_width=105, compact=True)
+        self.row_target = make_kv_row(tr("gui.apply.kv_target"), self.target_file_lbl, key_width=116, compact=True)
+        self.row_ver = make_kv_row(tr("gui.apply.kv_ver"), self.target_ver_lbl, key_width=116, compact=True)
+        self.row_chain = make_kv_row(tr("gui.apply.kv_chain"), self.chain_range_lbl, key_width=116, compact=True)
+        self.row_sha = make_kv_row(tr("gui.apply.kv_sha"), self.chain_sha_lbl, key_width=116, compact=True)
+        self.row_fw_policy = make_kv_row(tr("gui.apply.kv_fw_policy"), self.fw_policy_lbl, key_width=116, compact=True)
         tgt_lay.addWidget(self.row_target)
         tgt_lay.addWidget(self.row_ver)
         tgt_lay.addWidget(self.row_chain)
@@ -287,26 +291,31 @@ class ApplyTab(QWidget):
 
         left_col.addWidget(self.tgt_card)
 
-        # ROM Signature & Integrity Analysis Card
+        # ROM Signature & Integrity Analysis Card (clean multi-row layout)
         self.sig_card, sig_lay = make_card(tr("gui.apply.sig_card"), compact=True)
         sig_top = QHBoxLayout()
         sig_top.setSpacing(8)
         self.sig_status_badge = make_badge(tr("gui.common.waiting"), "muted")
-        sig_top.addWidget(self.sig_status_badge)
-
-        self.sig_mode_lbl = QLabel(tr("gui.apply.sig_mode_lbl"))
-        self.sig_mode_lbl.setObjectName("mutedLabel")
-        sig_top.addWidget(self.sig_mode_lbl)
-
-        self.sig_rec_lbl = QLabel("-")
-        self.sig_rec_lbl.setStyleSheet("font-weight: 700; font-size: 11px;")
-        self.sig_rec_lbl.setWordWrap(True)
-        sig_top.addWidget(self.sig_rec_lbl, 1)
+        sig_top.addWidget(self.sig_status_badge, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        sig_top.addStretch(1)
 
         self.sig_verify_btn = QPushButton(qt_escape_amp(tr("gui.apply.sig_verify_btn")))
         self.sig_verify_btn.clicked.connect(self._on_verify_signature_with_nvflash)
         sig_top.addWidget(self.sig_verify_btn)
         sig_lay.addLayout(sig_top)
+
+        sig_rec_row = QHBoxLayout()
+        sig_rec_row.setSpacing(8)
+        self.sig_mode_lbl = QLabel(tr("gui.apply.sig_mode_lbl"))
+        self.sig_mode_lbl.setObjectName("mutedLabel")
+        self.sig_mode_lbl.setStyleSheet(f"color: {COLORS['muted']}; font-size: 11px;")
+        sig_rec_row.addWidget(self.sig_mode_lbl, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+
+        self.sig_rec_lbl = QLabel("-")
+        self.sig_rec_lbl.setStyleSheet("font-weight: 700; font-size: 12px;")
+        self.sig_rec_lbl.setWordWrap(True)
+        sig_rec_row.addWidget(self.sig_rec_lbl, 1, Qt.AlignmentFlag.AlignTop)
+        sig_lay.addLayout(sig_rec_row)
 
         self.sig_reasons_lbl = QLabel("-")
         self.sig_reasons_lbl.setObjectName("mutedLabel")
@@ -321,10 +330,12 @@ class ApplyTab(QWidget):
         self.sig_nvflash_summary_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.sig_nvflash_summary_lbl.setVisible(False)
         sig_lay.addWidget(self.sig_nvflash_summary_lbl)
-        left_col.addWidget(self.sig_card)
+        sig_lay.addStretch(1)
+        left_col.addWidget(self.sig_card, 1)
 
         # Apply Mode Selector Card
         self.mode_card, mode_lay = make_card(tr("gui.apply.mode_card"), compact=True)
+        mode_lay.setSpacing(6)
         self.mode_group = QButtonGroup(self)
         self.mode_flashless_radio = QRadioButton(qt_escape_amp(tr("gui.apply.mode_flashless")))
         self.mode_flashless_radio.setChecked(True)
@@ -337,37 +348,59 @@ class ApplyTab(QWidget):
         mode_lay.addWidget(self.mode_flashless_radio)
         mode_lay.addWidget(self.mode_spi_radio)
 
+        # Indented official -6 Subsystem ID override opt-in directly under SPI radio
+        subsys_wrap = QWidget()
+        subsys_lay = QVBoxLayout(subsys_wrap)
+        subsys_lay.setContentsMargins(24, 0, 0, 0)
+        subsys_lay.setSpacing(3)
+        self.spi_subsys_override_chk = QCheckBox(
+            qt_escape_amp(tr("gui.apply.spi_subsys_override_chk"))
+        )
+        self.spi_subsys_override_chk.setEnabled(False)
+        self.spi_subsys_override_chk.setStyleSheet("font-size: 11px;")
+        self.spi_subsys_override_chk.toggled.connect(self._update_action_buttons)
+        subsys_lay.addWidget(self.spi_subsys_override_chk)
+
+        self.spi_subsys_hint_lbl = QLabel("")
+        self.spi_subsys_hint_lbl.setStyleSheet(f"color: {COLORS['amber']}; font-size: 11px;")
+        self.spi_subsys_hint_lbl.setWordWrap(True)
+        self.spi_subsys_hint_lbl.setVisible(False)
+        subsys_lay.addWidget(self.spi_subsys_hint_lbl)
+        mode_lay.addWidget(subsys_wrap)
+
         self.mode_spi_reason_lbl = QLabel("")
         self.mode_spi_reason_lbl.setStyleSheet(f"color: {COLORS['amber']}; font-size: 11px;")
         self.mode_spi_reason_lbl.setWordWrap(True)
         self.mode_spi_reason_lbl.setVisible(False)
         mode_lay.addWidget(self.mode_spi_reason_lbl)
-        left_col.addWidget(self.mode_card)
-        left_col.addStretch(1)
+        left_col.addWidget(self.mode_card, 0)
 
         # Right column: 7-Point Pre-Flight Panel + Action Buttons
         self.pf_card, pf_lay = make_card(tr("gui.apply.pf_card"), compact=True)
         pf_grid = QGridLayout()
-        pf_grid.setSpacing(5)
+        pf_grid.setHorizontalSpacing(10)
+        pf_grid.setVerticalSpacing(8)
         for idx, t_key in enumerate(self._PREFLIGHT_TITLE_KEYS):
             badge = make_badge(tr("gui.common.waiting"), "muted")
-            badge.setMinimumWidth(58)
+            badge.setMinimumWidth(62)
             t_lbl = QLabel(tr(t_key))
             t_lbl.setStyleSheet("font-weight: 700; font-size: 11px;")
             d_lbl = QLabel("-")
             d_lbl.setObjectName("mutedLabel")
             d_lbl.setStyleSheet(f"color: {COLORS['muted']}; font-size: 11px;")
             d_lbl.setWordWrap(True)
-            pf_grid.addWidget(badge, idx, 0, Qt.AlignmentFlag.AlignTop)
-            pf_grid.addWidget(t_lbl, idx, 1, Qt.AlignmentFlag.AlignTop)
-            pf_grid.addWidget(d_lbl, idx, 2)
+            pf_grid.addWidget(badge, idx, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+            pf_grid.addWidget(t_lbl, idx, 1, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+            pf_grid.addWidget(d_lbl, idx, 2, Qt.AlignmentFlag.AlignTop)
             self._preflight_widgets.append((badge, t_lbl, d_lbl))
         pf_grid.setColumnStretch(2, 1)
         pf_lay.addLayout(pf_grid)
+        pf_lay.addStretch(1)
         right_col.addWidget(self.pf_card, 1)
 
         # Action Buttons
         self.act_card, act_lay = make_card(tr("gui.apply.act_card"), compact=True)
+        act_lay.setSpacing(8)
         btn_row = QHBoxLayout()
         btn_row.setSpacing(8)
 
@@ -388,7 +421,6 @@ class ApplyTab(QWidget):
         sub_btn_row = QHBoxLayout()
         sub_btn_row.setSpacing(8)
         self.unload_btn = QPushButton(qt_escape_amp(tr("gui.apply.unload_btn")))
-        self.unload_btn.setObjectName("dangerButton")
         self.unload_btn.setMinimumHeight(34)
         self.unload_btn.clicked.connect(self.trigger_unload)
         sub_btn_row.addWidget(self.unload_btn, 1)
@@ -403,15 +435,18 @@ class ApplyTab(QWidget):
         self.admin_hint_lbl.setStyleSheet(f"color: {COLORS['amber']}; font-size: 11px;")
         self.admin_hint_lbl.setWordWrap(True)
         act_lay.addWidget(self.admin_hint_lbl)
-        right_col.addWidget(self.act_card)
+        right_col.addWidget(self.act_card, 0)
 
-        upper_cols.addLayout(left_col, 11)
-        upper_cols.addLayout(right_col, 10)
+        upper_cols.addLayout(left_col, 1)
+        upper_cols.addLayout(right_col, 1)
         root.addLayout(upper_cols)
 
-        # Execution Log Console (full width)
-        self.log_card, log_lay = make_card(tr("gui.apply.log_card"), compact=True)
+        # Execution Log Console (full width, title + clear button on one clean row)
+        self.log_card, log_lay = make_card(None, compact=True)
         log_hdr = QHBoxLayout()
+        self.log_title_lbl = QLabel(tr("gui.apply.log_card"))
+        self.log_title_lbl.setObjectName("cardTitle")
+        log_hdr.addWidget(self.log_title_lbl)
         log_hdr.addStretch(1)
         self.clear_log_btn = QPushButton(qt_escape_amp(tr("gui.apply.clear_log_btn")))
         self.clear_log_btn.clicked.connect(lambda: self.log_console.clear())
@@ -438,6 +473,7 @@ class ApplyTab(QWidget):
         self.sig_verify_btn.setToolTip(tr("tip.apply.sig_verify"))
         self.mode_flashless_radio.setToolTip(tr("tip.apply.mode_flashless"))
         self.mode_spi_radio.setToolTip(tr("tip.apply.mode_spi"))
+        self.spi_subsys_override_chk.setToolTip(tr("tip.apply.spi_subsys_chk"))
         pf_tip_keys = (
             "tip.apply.pf1",
             "tip.apply.pf2",
@@ -484,6 +520,7 @@ class ApplyTab(QWidget):
         set_card_title(self.mode_card, tr("gui.apply.mode_card"))
         self.mode_flashless_radio.setText(qt_escape_amp(tr("gui.apply.mode_flashless")))
         self.mode_spi_radio.setText(qt_escape_amp(tr("gui.apply.mode_spi")))
+        self.spi_subsys_override_chk.setText(qt_escape_amp(tr("gui.apply.spi_subsys_override_chk")))
 
         set_card_title(self.pf_card, tr("gui.apply.pf_card"))
         for idx, t_key in enumerate(self._PREFLIGHT_TITLE_KEYS):
@@ -496,7 +533,7 @@ class ApplyTab(QWidget):
         self.unload_btn.setText(qt_escape_amp(tr("gui.apply.unload_btn")))
         self.recovery_btn.setText(qt_escape_amp(tr("gui.apply.recovery_btn")))
 
-        set_card_title(self.log_card, tr("gui.apply.log_card"))
+        self.log_title_lbl.setText(tr("gui.apply.log_card"))
         self.clear_log_btn.setText(qt_escape_amp(tr("gui.apply.clear_log_btn")))
         self.log_console.setPlaceholderText(tr("gui.apply.log_placeholder"))
         self._apply_tooltips()
@@ -505,9 +542,7 @@ class ApplyTab(QWidget):
             self.target_file_lbl.setText(tr("gui.apply.no_target"))
             self._render_signature_analysis()
         else:
-            self.target_file_lbl.setText(
-                f"{self._rom_label}  ({len(self._rom_bytes):,} {tr('gui.common.bytes')})"
-            )
+            self.target_file_lbl.setText(f"{self._rom_label}  ({len(self._rom_bytes):,} B)")
             self._extract_chain_for_gpu()
             if self._signature is not None and self._signature.nvflash_checked:
                 self._render_signature_analysis()
@@ -536,7 +571,7 @@ class ApplyTab(QWidget):
         self._rom_label = label
         self._rom_bytes = raw
         self._rom_meta = dict(meta or {})
-        self.target_file_lbl.setText(f"{label}  ({len(raw):,} {tr('gui.common.bytes')})")
+        self.target_file_lbl.setText(f"{label}  ({len(raw):,} B)")
         self._extract_chain_for_gpu()
         self._refresh_signature_analysis(nvflash_exe=None)
         self.run_preflight()
@@ -696,10 +731,45 @@ class ApplyTab(QWidget):
                 return loc
         return status_label
 
+    def _update_subsys_controls(self) -> None:
+        spi_enabled = self.mode_spi_radio.isEnabled()
+        spi_checked = self.mode_spi_radio.isChecked()
+        allow_enable = spi_enabled and spi_checked
+
+        if not allow_enable and self.spi_subsys_override_chk.isChecked():
+            self.spi_subsys_override_chk.blockSignals(True)
+            self.spi_subsys_override_chk.setChecked(False)
+            self.spi_subsys_override_chk.blockSignals(False)
+        self.spi_subsys_override_chk.setEnabled(allow_enable and (not self._flash_in_flight))
+
+        sig = self._signature
+        subsys_mismatch = (
+            spi_enabled
+            and self._gpu is not None
+            and sig is not None
+            and sig.rom_subsystem_id is not None
+            and self._gpu.subsystem_id is not None
+            and sig.rom_subsystem_id != self._gpu.subsystem_id
+        )
+        if subsys_mismatch and sig is not None and self._gpu is not None:
+            self.spi_subsys_hint_lbl.setText(
+                tr(
+                    "gui.apply.spi_subsys_mismatch_hint",
+                    rom_sub=format_subsys_id(sig.rom_subsystem_id),
+                    gpu_sub=format_subsys_id(self._gpu.subsystem_id),
+                )
+            )
+            self.spi_subsys_hint_lbl.setVisible(True)
+        else:
+            self.spi_subsys_hint_lbl.setText("")
+            self.spi_subsys_hint_lbl.setVisible(False)
+
     def _on_apply_mode_changed(self) -> None:
+        self._update_subsys_controls()
         self._update_action_buttons()
 
     def _update_action_buttons(self) -> None:
+        self._update_subsys_controls()
         spi_mode = self.mode_spi_radio.isChecked() and self.mode_spi_radio.isEnabled()
         self.apply_btn.setVisible(not spi_mode)
         self.spi_flash_btn.setVisible(spi_mode)
@@ -723,7 +793,7 @@ class ApplyTab(QWidget):
         self.unload_btn.setEnabled(
             (not self._flash_in_flight) and bool(self._gpu and self._gpu.driver_key_subpath) and can_write
         )
-        self.recovery_btn.setEnabled(not self._flash_in_flight)
+        self.recovery_btn.setEnabled((not self._flash_in_flight) and (not spi_mode))
         self.sig_verify_btn.setEnabled(not self._flash_in_flight)
         self.pick_rom_btn.setEnabled(not self._flash_in_flight)
         self.pick_edited_btn.setEnabled(not self._flash_in_flight)
@@ -895,7 +965,7 @@ class ApplyTab(QWidget):
                 )
             )
 
-        # 3. Active registry key mapping
+        # 3. Active registry key mapping (compact display, full path in tooltip)
         if gpu and gpu.driver_key_subpath:
             stale_txt = (
                 tr("gui.apply.pf_key_stale", keys=", ".join(short_reg_key(k) for k in gpu.stale_driver_keys))
@@ -907,7 +977,7 @@ class ApplyTab(QWidget):
                     "reg_key",
                     tr("gui.apply.pf3_title"),
                     "pass",
-                    tr("gui.apply.pf_key_ok", reg_key=gpu.driver_key_subpath, stale=stale_txt),
+                    tr("gui.apply.pf_key_ok", reg_key=short_reg_key(gpu.driver_key_subpath), stale=stale_txt),
                 )
             )
         else:
@@ -1075,10 +1145,18 @@ class ApplyTab(QWidget):
             "fail": (tr("gui.status.preflight.fail"), "red"),
         }
         for idx, chk in enumerate(checks):
-            badge, _, d_lbl = self._preflight_widgets[idx]
+            badge, t_lbl, d_lbl = self._preflight_widgets[idx]
             txt, tone = status_map.get(chk.status, (chk.status, "muted"))
             apply_badge_tone(badge, tone, txt)
             d_lbl.setText(chk.detail)
+            if chk.key == "reg_key" and gpu and gpu.driver_key_subpath:
+                full_lines = [f"HKLM\\{gpu.driver_key_subpath}"]
+                if gpu.stale_driver_keys:
+                    full_lines.extend(f"HKLM\\{k}" for k in gpu.stale_driver_keys)
+                reg_tip = tr("tip.apply.pf3") + "\n\n" + "\n".join(full_lines)
+                badge.setToolTip(reg_tip)
+                t_lbl.setToolTip(reg_tip)
+                d_lbl.setToolTip(reg_tip)
 
         # Enable/disable apply button based on hard blockers
         has_fail = any(c.status == "fail" for c in checks)
@@ -1156,8 +1234,8 @@ class ApplyTab(QWidget):
         ):
             subsys_warning = tr(
                 "gui.apply.spi_subsys_warn",
-                rom_sub=f"0x{self._signature.rom_subsystem_id:08X}",
-                gpu_sub=f"0x{self._gpu.subsystem_id:08X}",
+                rom_sub=format_subsys_id(self._signature.rom_subsystem_id),
+                gpu_sub=format_subsys_id(self._gpu.subsystem_id),
             )
 
         try:
@@ -1167,8 +1245,18 @@ class ApplyTab(QWidget):
         if locking_procs:
             self.log(tr("gui.apply.spi_locking_warn", procs=", ".join(locking_procs)))
 
+        allow_subsys = bool(
+            self.mode_spi_radio.isEnabled()
+            and self.mode_spi_radio.isChecked()
+            and self.spi_subsys_override_chk.isChecked()
+        )
         rom_path = self._resolve_rom_path()
-        cmd_list = build_nvflash_official_command(nvflash_exe, self._gpu.index, rom_path)
+        cmd_list = build_nvflash_official_command(
+            nvflash_exe,
+            self._gpu.index,
+            rom_path,
+            allow_subsys_override=allow_subsys,
+        )
         cmd_preview = subprocess.list2cmdline(cmd_list)
         status_lbl, status_tone = self._sig_status_badge_meta(self._signature.status)
 
@@ -1184,6 +1272,9 @@ class ApplyTab(QWidget):
             locking_procs=locking_procs,
             battery_warning=battery_warning,
             subsys_warning=subsys_warning,
+            allow_subsys_override=allow_subsys,
+            rom_subsystem_id=self._signature.rom_subsystem_id,
+            gpu_subsystem_id=self._gpu.subsystem_id,
             dry_run=self.dry_run,
         )
         if dlg.exec() != SpiFlashConfirmationDialog.DialogCode.Accepted:
@@ -1216,6 +1307,7 @@ class ApplyTab(QWidget):
             runonce_backend=self.runonce,
             runonce_cmd=self._build_runonce_command(),
             dry_run=self.dry_run,
+            allow_subsys_override=allow_subsys,
         )
         worker.moveToThread(thread)
         thread.started.connect(worker.run)

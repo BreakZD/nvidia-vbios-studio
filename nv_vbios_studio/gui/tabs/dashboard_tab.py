@@ -101,8 +101,8 @@ class DashboardTab(QWidget):
         scroll.setWidgetResizable(True)
         content = QWidget()
         root = QVBoxLayout(content)
-        root.setContentsMargins(12, 10, 12, 10)
-        root.setSpacing(8)
+        root.setContentsMargins(14, 12, 14, 12)
+        root.setSpacing(10)
 
         # Warning banners (hidden until triggered)
         self.fast_startup_banner, self.fast_startup_banner_lbl = make_banner(
@@ -115,7 +115,7 @@ class DashboardTab(QWidget):
 
         self.stale_key_banner, self.stale_key_banner_lbl = make_banner(
             "",
-            tone="warn",
+            tone="info",
             title=tr("gui.dashboard.stale_banner_title"),
         )
         self.stale_key_banner.setVisible(False)
@@ -188,6 +188,7 @@ class DashboardTab(QWidget):
         self.row_stale_keys = make_kv_row(tr("gui.dashboard.kv_stale_keys"), self.stale_keys_val)
         gpu_lay.addWidget(self.row_active_key)
         gpu_lay.addWidget(self.row_stale_keys)
+        gpu_lay.addStretch(1)
         top_grid.addWidget(self.gpu_card, 0, 0, 1, 2)
 
         # System Status Card
@@ -196,6 +197,7 @@ class DashboardTab(QWidget):
         self.fw_badge = make_badge(tr("gui.dashboard.fw_preserved", state="absent"), "cyan")
         self.fw_detail = QLabel(tr("gui.dashboard.fw_detail"))
         self.fw_detail.setObjectName("mutedLabel")
+        self.fw_detail.setStyleSheet(f"color: {COLORS['muted']}; font-size: 11px; margin-left: 138px;")
         self.fw_detail.setWordWrap(True)
         self.fast_badge = make_badge(tr("gui.common.checking"), "muted")
         self.admin_badge = make_badge(tr("gui.common.checking"), "muted")
@@ -757,7 +759,8 @@ class DashboardTab(QWidget):
                 kind_badge.setToolTip(tip)
             kw = QWidget()
             kl = QHBoxLayout(kw)
-            kl.setContentsMargins(4, 2, 4, 2)
+            kl.setContentsMargins(6, 2, 6, 2)
+            kl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             kl.addWidget(kind_badge)
             self.vault_table.setCellWidget(row, 0, kw)
 
@@ -783,7 +786,8 @@ class DashboardTab(QWidget):
             open_btn.clicked.connect(lambda _=False, p=path: self._load_rom_path(p))
             bw = QWidget()
             bl = QHBoxLayout(bw)
-            bl.setContentsMargins(4, 2, 4, 2)
+            bl.setContentsMargins(6, 2, 6, 2)
+            bl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             bl.addWidget(open_btn)
             self.vault_table.setCellWidget(row, 5, bw)
 

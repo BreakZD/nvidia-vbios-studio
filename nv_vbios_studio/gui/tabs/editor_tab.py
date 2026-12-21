@@ -90,6 +90,11 @@ class EditorTab(QWidget):
         self._sidecar_data: dict[str, Any] | None = None
         self._build_ui()
 
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        if self.ro_table.rowCount() > 0:
+            self.ro_table.resizeRowsToContents()
+
     def _build_ui(self) -> None:
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -98,8 +103,8 @@ class EditorTab(QWidget):
         scroll.setWidgetResizable(True)
         content = QWidget()
         root = QVBoxLayout(content)
-        root.setContentsMargins(12, 10, 12, 10)
-        root.setSpacing(8)
+        root.setContentsMargins(14, 12, 14, 12)
+        root.setSpacing(10)
 
         # Quick file bar (compact 2-column metadata grid)
         self.bar_card, bar_lay = make_card(tr("gui.editor.file_card"), compact=True)
@@ -139,10 +144,10 @@ class EditorTab(QWidget):
         self.ver_lbl.setWordWrap(True)
         self.ver_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
-        self.row_file = make_kv_row(tr("gui.editor.kv_file"), self.file_lbl, key_width=95, compact=True)
-        self.row_sha = make_kv_row(tr("gui.editor.kv_sha"), self.sha_lbl, key_width=95, compact=True)
-        self.row_format = make_kv_row(tr("gui.editor.kv_format"), self.format_lbl, key_width=95, compact=True)
-        self.row_ver = make_kv_row(tr("gui.editor.kv_ver"), self.ver_lbl, key_width=95, compact=True)
+        self.row_file = make_kv_row(tr("gui.editor.kv_file"), self.file_lbl, key_width=128, compact=True)
+        self.row_sha = make_kv_row(tr("gui.editor.kv_sha"), self.sha_lbl, key_width=128, compact=True)
+        self.row_format = make_kv_row(tr("gui.editor.kv_format"), self.format_lbl, key_width=128, compact=True)
+        self.row_ver = make_kv_row(tr("gui.editor.kv_ver"), self.ver_lbl, key_width=128, compact=True)
         meta_grid = QGridLayout()
         meta_grid.setHorizontalSpacing(14)
         meta_grid.setVerticalSpacing(2)
@@ -252,13 +257,16 @@ class EditorTab(QWidget):
         self.ro_table = QTableWidget(0, 3)
         self._apply_ro_headers()
         rh = self.ro_table.horizontalHeader()
-        rh.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        rh.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         rh.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         rh.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.ro_table.verticalHeader().setVisible(False)
+        self.ro_table.verticalHeader().setMinimumSectionSize(44)
+        self.ro_table.setWordWrap(True)
+        self.ro_table.setTextElideMode(Qt.TextElideMode.ElideNone)
         self.ro_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.ro_table.setAlternatingRowColors(True)
-        self.ro_table.setMinimumHeight(180)
+        self.ro_table.setMinimumHeight(210)
         ro_lay.addWidget(self.ro_table)
         mid_row.addWidget(self.ro_card, 2)
 
@@ -266,6 +274,12 @@ class EditorTab(QWidget):
 
         # Live Before -> After Diff Table (GB20x edit mode)
         self.diff_card, diff_lay = make_card(tr("gui.editor.diff_card"))
+        self.diff_empty_lbl = QLabel(tr("gui.editor.diff_empty"))
+        self.diff_empty_lbl.setObjectName("mutedLabel")
+        self.diff_empty_lbl.setStyleSheet(f"color: {COLORS['muted']}; font-size: 12px; padding: 14px 4px;")
+        self.diff_empty_lbl.setWordWrap(True)
+        self.diff_empty_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        diff_lay.addWidget(self.diff_empty_lbl)
         self.diff_table = QTableWidget(0, 5)
         self._apply_diff_headers()
         dh = self.diff_table.horizontalHeader()
@@ -275,7 +289,8 @@ class EditorTab(QWidget):
         self.diff_table.verticalHeader().setVisible(False)
         self.diff_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.diff_table.setAlternatingRowColors(True)
-        self.diff_table.setMinimumHeight(140)
+        self.diff_table.setMinimumHeight(120)
+        self.diff_table.setVisible(False)
         diff_lay.addWidget(self.diff_table)
         root.addWidget(self.diff_card)
 
@@ -480,6 +495,7 @@ class EditorTab(QWidget):
         set_card_title(self.ro_card, tr("gui.editor.ro_card"))
         self._apply_ro_headers()
         set_card_title(self.diff_card, tr("gui.editor.diff_card"))
+        self.diff_empty_lbl.setText(tr("gui.editor.diff_empty"))
         self._apply_diff_headers()
 
         self.reset_btn.setText(tr("gui.editor.reset_btn"))
@@ -694,6 +710,8 @@ class EditorTab(QWidget):
         self._orig_values.clear()
         self.ro_table.setRowCount(0)
         self.diff_table.setRowCount(0)
+        self.diff_empty_lbl.setVisible(True)
+        self.diff_table.setVisible(False)
         lbl = QLabel(message)
         lbl.setObjectName("mutedLabel")
         lbl.setWordWrap(True)
@@ -783,6 +801,9 @@ class EditorTab(QWidget):
         changes = self._collect_requested_changes()
         field_map = {f.key: f for f in self._fields}
         self.diff_table.setRowCount(len(changes))
+        has_changes = bool(changes)
+        self.diff_empty_lbl.setVisible(not has_changes)
+        self.diff_table.setVisible(has_changes)
         for row, (key, after_val) in enumerate(changes.items()):
             f = field_map.get(key)
             orig_val = self._orig_values.get(key, after_val)

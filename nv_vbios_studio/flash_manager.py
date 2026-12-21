@@ -127,12 +127,18 @@ def build_nvflash_official_command(
     nvflash_exe: Path,
     gpu_index: int,
     rom_path: Path,
+    *,
+    allow_subsys_override: bool = False,
 ) -> list[str]:
-    """Build the strictly official nvflash64 command with zero bypass arguments."""
+    """Build the official nvflash64 command (optional ``-6`` Subsystem ID override only)."""
     idx = int(gpu_index)
     if idx < 0:
         raise ValueError(f"GPU index must be non-negative: {idx}")
-    return [str(nvflash_exe), f"--index={idx}", "--auto", str(rom_path)]
+    cmd = [str(nvflash_exe), f"--index={idx}"]
+    if allow_subsys_override:
+        cmd.append("-6")
+    cmd.extend(["--auto", str(rom_path)])
+    return cmd
 
 
 def parse_nvflash_output(output: str, returncode: int) -> tuple[bool, str, str]:
@@ -323,6 +329,7 @@ def execute_official_spi_flash(
     probe_fn: Callable[[], Any] | None = None,
     battery_status: dict[str, Any] | None = None,
     watchdog_timeout_s: float = SPI_WATCHDOG_TIMEOUT_S,
+    allow_subsys_override: bool = False,
 ) -> SpiFlashResult:
     """Execute a driver-safe official signed-ROM SPI flash with mandatory backup and logging."""
     state_path = Path(state_dir)
@@ -363,6 +370,7 @@ def execute_official_spi_flash(
             probe_fn=probe_fn,
             battery_status=battery_status,
             watchdog_timeout_s=watchdog_timeout_s,
+            allow_subsys_override=allow_subsys_override,
         )
     finally:
         _FLASH_LOCK.release()
@@ -391,6 +399,7 @@ def _execute_official_spi_flash_locked(
     probe_fn: Callable[[], Any] | None = None,
     battery_status: dict[str, Any] | None = None,
     watchdog_timeout_s: float = SPI_WATCHDOG_TIMEOUT_S,
+    allow_subsys_override: bool = False,
 ) -> SpiFlashResult:
     output_lines: list[str] = []
     backup_path_str: str | None = None
@@ -568,7 +577,12 @@ def _execute_official_spi_flash_locked(
                 )
             )
 
-        cmd = build_nvflash_official_command(exe_path, gpu.index, target_rom)
+        cmd = build_nvflash_official_command(
+            exe_path,
+            gpu.index,
+            target_rom,
+            allow_subsys_override=allow_subsys_override,
+        )
         _log(tr("flash.log.cmd", cmd=subprocess.list2cmdline(cmd)))
 
         ok = False
@@ -607,7 +621,12 @@ def _execute_official_spi_flash_locked(
                     with stage_input_for_nvflash(target_rom, rom_bytes) as effective_rom:
                         if effective_rom != target_rom or needs_ascii_staging(target_rom):
                             _log(tr("flash.log.staged_ascii", path=str(effective_rom)))
-                        effective_cmd = build_nvflash_official_command(exe_path, gpu.index, effective_rom)
+                        effective_cmd = build_nvflash_official_command(
+                            exe_path,
+                            gpu.index,
+                            effective_rom,
+                            allow_subsys_override=allow_subsys_override,
+                        )
                         proc_obj = subprocess.Popen(
                             effective_cmd,
                             stdin=subprocess.DEVNULL,

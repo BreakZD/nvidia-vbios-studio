@@ -77,7 +77,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         ),
         "editor.field.power_min_w.label": "Board Power Floor (TGP Floor)",
         "editor.field.power_min_w.desc": "Minimum lower bound of the board power policy.",
-        "editor.field.notebook_base_tgp_w.label": "Notebook Base TGP (Base TGP, +73)",
+        "editor.field.notebook_base_tgp_w.label": "Notebook Base TGP (Base TGP)",
         "editor.field.notebook_base_tgp_w.desc": (
             "Baseline TGP to which Dynamic Boost adds extra power. Keep between default and ceiling."
         ),
@@ -369,7 +369,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         # GUI universal compatibility additions
         # ------------------------------------------------------------------
         "gui.dashboard.gpu_select_lbl": "Target GPU:",
-        "gui.dashboard.compat_card": "GPU Generation & Feature Compatibility (GTX 10 -> RTX 60+)",
+        "gui.dashboard.compat_card": "GPU Generation & Feature Compatibility (GTX 10 → RTX 60+)",
         "gui.dashboard.compat_extract": "ROM Extract",
         "gui.dashboard.compat_inspect": "ROM Inspect",
         "gui.dashboard.compat_edit": "Native Edit",
@@ -397,7 +397,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "All PCIR/NPDS/NPDE images, BIT VBIOS version, build date, and checksums are displayed below. "
             "You can still send an externally edited ROM to the Safe Apply tab."
         ),
-        "gui.editor.universal_card": "Universal ROM Info (GTX 10 -> RTX 60+)",
+        "gui.editor.universal_card": "Universal ROM Info (GTX 10 → RTX 60+)",
         "gui.editor.universal_images_card": "PCIR / NPDS / NPDE Image Chain & Checksums",
         "gui.editor.uni_hdr_idx": "#",
         "gui.editor.uni_hdr_offset": "Offset",
@@ -455,7 +455,11 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "flash.ok.summary": "Official SPI flash completed cleanly (restart recommended).",
         "flash.ok.dry_run": "[DRY-RUN] Simulated official SPI flash succeeded (no hardware write performed).",
         "flash.fail.signature_mismatch": "Signature/certificate rejected by GPU/nvflash64 (typical 97% stop). Flashless Registry Override is required for modified ROMs.",
-        "flash.fail.pci_mismatch": "PCI Device ID or Board/Subsystem ID mismatch reported by nvflash64.",
+        "flash.fail.pci_mismatch": (
+            "PCI Device ID or Subsystem ID mismatch reported by nvflash64. "
+            "If your GPU chip matches and only the Subsystem ID differs on an official signed ROM, "
+            "enable the '-6 Allow Subsystem ID Override' checkbox in Apply Mode and retry."
+        ),
         "flash.fail.eeprom_protected": "EEPROM is write-protected or busy; no flash changes applied.",
         "flash.fail.driver_unload": "Display driver could not be cleanly unloaded/restarted during flash.",
         "flash.fail.generic": "nvflash64 failed with exit code {code}. Check flash_transaction.log for details.",
@@ -521,7 +525,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "1. This GUI runs on CPU software rendering so it stays responsive if the display blanks.\n"
             "2. Live telemetry will pause and NvAPI handles will be released before flashing.\n"
             "3. A mandatory full SPI backup (--save) runs first; flashing aborts if backup fails.\n"
-            "4. If the driver hangs afterward, automatic pnputil recovery runs and logs persist to state/flash_transaction.log."
+            "4. If the driver hangs, automatic pnputil recovery runs. Log file:\n"
+            "    state/flash_transaction.log"
         ),
         "gui.dialog.spi.locking_title": "Warning: GPU-Locking Applications Running",
         "gui.dialog.spi.locking_body": "Close these tools before continuing to prevent driver deadlocks: {procs}",
@@ -924,8 +929,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "gui.apply.admin_hint_block": "Note: Resolve all 'Block' checks above to enable Safe Apply.",
         "gui.apply.act_card": "Apply / Restore / Emergency Recovery Files",
         "gui.apply.apply_btn": "Safe Apply (Registry Override + Reboot)",
-        "gui.apply.unload_btn": "Restore Stock (Unload Override)",
-        "gui.apply.recovery_btn": "Generate Safe Mode Recovery Files (.reg / .bat)",
+        "gui.apply.unload_btn": "Restore Stock VBIOS",
+        "gui.apply.recovery_btn": "Generate Safe Mode Recovery (.reg / .bat · Flashless Only)",
         "gui.apply.log_card": "Execution Console",
         "gui.apply.clear_log_btn": "Clear Log",
         "gui.apply.log_placeholder": "Pre-flight validation and apply/restore logs will appear here.",
@@ -1072,6 +1077,28 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "gui.window.flash_close_block_title": "Flash In Progress",
         "gui.window.flash_close_block_msg": "An official SPI flash operation is currently running. Closing the window now could interrupt driver recovery. Please wait until it finishes.",
         "gui.monitor.state_offline": "GPU offline / sleep — retrying telemetry...",
+        "gui.apply.spi_subsys_override_chk": "Allow Subsystem ID mismatch (-6, official signed ROM for same GPU chip)",
+        "gui.apply.spi_subsys_mismatch_hint": "Detected Subsystem ID difference: ROM {rom_sub} → GPU {gpu_sub}. Check -6 only if this official ROM matches your GPU cooling & power design.",
+        "gui.apply.spi_subsys_active_badge": "-6 Subsystem Override",
+        "gui.dialog.spi.kv_cmd_subsys": "Command (with -6)",
+        "gui.dialog.spi.subsys_active_body": "'-6' Subsystem ID override is enabled (ROM {rom_sub} → GPU {gpu_sub}). Only proceed if this official signed ROM is confirmed compatible with your GPU model and cooling/power design.",
+        "gui.dialog.spi.kv_subsys": "Subsystem ID",
+        "gui.dialog.spi.next_card": "What Happens Next",
+        "gui.dialog.spi.next_body": (
+            "• Step 1: Full SPI backup (--save) is written to backups/\n"
+            "• Step 2: Official nvflash64 flashes the verified ROM\n"
+            "• Step 3: Driver health is verified, then restart if needed"
+        ),
+        "gui.dialog.apply.next_card": "What Happens Next",
+        "gui.dialog.apply.next_body": (
+            "• Step 1: Safe Mode recovery (.reg / .bat) is saved first\n"
+            "• Step 2: Chain is written to the active HKLM registry key\n"
+            "• Step 3: Restart Windows for automatic 6-point verification"
+        ),
+        "gui.editor.diff_empty": "No changes yet — adjust any parameter above to preview before → after diffs.",
+        "gui.monitor.throttle_none": "None (0x0)",
+        "tip.apply.spi_subsys_chk": "Adds the official nvflash64 '-6' flag to allow flashing a signed ROM\nwith a different Subsystem ID onto the exact same GPU chip.\nModified/unsigned ROMs and different GPU models remain strictly blocked.",
+        "tip.dlg.spi_cmd": "Exact nvflash64 command to run.\nNo signature-bypass flags (-4/-5/--protectoff/--overrideid) are ever added.",
 
         # New localized labels replacing hardcoded strings
         "gui.verify.pwr_row_default": "Default Power Limit (W)",
@@ -1173,7 +1200,6 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "tip.mon.plot_clk": "Plots GPU core and memory clock speeds over the last 120 seconds.",
         "tip.mon.pl_control": "Temporarily adjusts the GPU power limit via nvidia-smi -pl.\nRequires Admin rights and resets after reboot.",
         "tip.dlg.auto_reboot": "When checked, a cancellable 15-second restart countdown opens\nautomatically once the operation succeeds.",
-        "tip.dlg.spi_cmd": "Exact nvflash64 command that will run.\nZero signature-bypass flags (-4/-5/-6/--protectoff) are ever added.",
         "tip.dlg.confirm_apply": "Check all 4 safety boxes on the right to enable this button.",
         "tip.dlg.confirm_spi": "Check all 4 safety boxes on the right to enable backup & flash.",
     },
@@ -1232,7 +1258,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         ),
         "editor.field.power_min_w.label": "최소 보드 전력 (TGP Floor)",
         "editor.field.power_min_w.desc": "전력 정책의 최소 하한값입니다.",
-        "editor.field.notebook_base_tgp_w.label": "노트북 기본 TGP (Base TGP, +73)",
+        "editor.field.notebook_base_tgp_w.label": "노트북 기본 TGP (Base TGP)",
         "editor.field.notebook_base_tgp_w.desc": (
             "Dynamic Boost가 추가 부스트를 더하는 기준 Base TGP입니다. 기본값과 상한값 사이로 유지해야 합니다."
         ),
@@ -1518,7 +1544,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         # GUI universal compatibility additions
         # ------------------------------------------------------------------
         "gui.dashboard.gpu_select_lbl": "대상 GPU:",
-        "gui.dashboard.compat_card": "GPU 세대 및 기능 호환성 (GTX 10 -> RTX 60+)",
+        "gui.dashboard.compat_card": "GPU 세대 및 기능 호환성 (GTX 10 → RTX 60+)",
         "gui.dashboard.compat_extract": "ROM 추출",
         "gui.dashboard.compat_inspect": "ROM 검사",
         "gui.dashboard.compat_edit": "내장 편집",
@@ -1546,7 +1572,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "모든 PCIR/NPDS/NPDE 이미지, BIT VBIOS 버전, 빌드 날짜 및 체크섬을 아래에 표시합니다. "
             "외부에서 수정된 ROM을 안전 적용 탭으로 전달하는 것은 여전히 가능합니다."
         ),
-        "gui.editor.universal_card": "범용 ROM 정보 (GTX 10 -> RTX 60+)",
+        "gui.editor.universal_card": "범용 ROM 정보 (GTX 10 → RTX 60+)",
         "gui.editor.universal_images_card": "PCIR / NPDS / NPDE 이미지 체인 및 체크섬",
         "gui.editor.uni_hdr_idx": "#",
         "gui.editor.uni_hdr_offset": "오프셋",
@@ -1604,7 +1630,11 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "flash.ok.summary": "공식 SPI 플래싱이 정상 완료되었습니다 (다시 시작 권장).",
         "flash.ok.dry_run": "[DRY-RUN] 공식 SPI 플래싱 시뮬레이션 성공 (실제 하드웨어 쓰기 없음).",
         "flash.fail.signature_mismatch": "GPU/nvflash64가 서명·인증서 불일치로 거부했습니다 (전형적인 97% 중단). 수정된 ROM은 플래시리스 레지스트리 오버라이드를 사용하세요.",
-        "flash.fail.pci_mismatch": "nvflash64가 PCI 디바이스 ID 또는 보드/서브시스템 ID 불일치를 보고했습니다.",
+        "flash.fail.pci_mismatch": (
+            "nvflash64가 PCI 디바이스 ID 또는 보드/서브시스템 ID 불일치를 보고했습니다. "
+            "같은 GPU 칩의 공식 서명 ROM인데 Subsystem ID만 다르다면, 적용 방식에서 "
+            "'-6 Subsystem ID 불일치 허용' 체크박스를 켜고 다시 시도하세요."
+        ),
         "flash.fail.eeprom_protected": "EEPROM이 쓰기 보호 상태이거나 사용 중입니다. 변경된 내용이 없습니다.",
         "flash.fail.driver_unload": "플래싱 중 디스플레이 드라이버를 정상 해제/재시작하지 못했습니다.",
         "flash.fail.generic": "nvflash64가 종료 코드 {code}로 실패했습니다. flash_transaction.log를 확인하세요.",
@@ -1670,7 +1700,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "1. GUI가 CPU 소프트웨어 렌더링으로 동작해 화면이 깜빡이거나 꺼져도 멈추지 않습니다.\n"
             "2. 플래싱 전 실시간 텔레메트리를 중지하고 NvAPI 핸들을 모두 해제합니다.\n"
             "3. 먼저 필수 전체 SPI 백업(--save)을 수행하며 실패 시 쓰기 전에 즉시 중단합니다.\n"
-            "4. 드라이버가 무응답 상태가 되면 pnputil 자동 복구를 수행하고 state/flash_transaction.log에 기록합니다."
+            "4. 드라이버가 무응답 상태가 되면 pnputil 자동 복구를 수행합니다. 로그 파일:\n"
+            "    state/flash_transaction.log"
         ),
         "gui.dialog.spi.locking_title": "경고: GPU 점유 프로그램 실행 중",
         "gui.dialog.spi.locking_body": "드라이버 교착 상태 방지를 위해 아래 프로그램을 종료한 뒤 진행하세요: {procs}",
@@ -1766,7 +1797,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         # ------------------------------------------------------------------
         "gui.dialog.apply.window_title": "안전 적용 확인 — NVIDIA VBIOS Studio",
         "gui.dialog.apply.title": "레지스트리 VBIOS 오버라이드 적용 확인",
-        "gui.dialog.apply.default_action": "적용 (Load)",
+        "gui.dialog.apply.default_action": "레지스트리 적용",
         "gui.dialog.apply.summary_card": "적용 대상 요약",
         "gui.dialog.apply.kv_gpu": "대상 GPU",
         "gui.dialog.apply.kv_driver": "드라이버 버전",
@@ -2073,8 +2104,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "gui.apply.admin_hint_block": "※ '차단' 항목을 해결해야 안전 적용 버튼이 활성화됩니다.",
         "gui.apply.act_card": "적용 / 복구 / 긴급 복구 파일",
         "gui.apply.apply_btn": "안전 적용 (레지스트리 오버라이드 + 재부팅)",
-        "gui.apply.unload_btn": "원본 복구 (Unload Override)",
-        "gui.apply.recovery_btn": "안전모드 긴급 복구 파일 생성 (.reg / .bat)",
+        "gui.apply.unload_btn": "순정 VBIOS 복구",
+        "gui.apply.recovery_btn": "안전모드 복구 파일 (.reg/.bat · 플래시리스 전용)",
         "gui.apply.log_card": "실행 로그 (Execution Console)",
         "gui.apply.clear_log_btn": "로그 지우기",
         "gui.apply.log_placeholder": "사전 검증 및 적용/복구 작업 로그가 여기에 표시됩니다.",
@@ -2169,7 +2200,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "gui.monitor.kpi_mem": "메모리 클럭",
         "gui.monitor.kpi_util": "GPU / VRAM",
         "gui.monitor.kpi_ps": "P-State",
-        "gui.monitor.plot_pwr_title": "소비 전력 (W) vs Enforced / Max 한도",
+        "gui.monitor.plot_pwr_title": "소비 전력 (W) vs 실제 제한 / 최대 한도",
         "gui.monitor.plot_temp_title": "GPU 온도 (°C)",
         "gui.monitor.plot_clk_title": "코어 / 메모리 클럭 (MHz)",
         "gui.monitor.plot_x_label": "샘플 (최근 120초)",
@@ -2221,6 +2252,28 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "gui.window.flash_close_block_title": "플래시 진행 중",
         "gui.window.flash_close_block_msg": "정식 SPI 플래시 작업이 진행 중입니다. 지금 창을 닫으면 드라이버 복구가 중단될 수 있습니다. 완료될 때까지 기다려 주세요.",
         "gui.monitor.state_offline": "GPU 오프라인/절전 상태 — 텔레메트리 재시도 중...",
+        "gui.apply.spi_subsys_override_chk": "Subsystem ID 불일치 허용 (-6, 동일 GPU 칩의 공식 서명 ROM 전용)",
+        "gui.apply.spi_subsys_mismatch_hint": "Subsystem ID 불일치 감지: ROM {rom_sub} → GPU {gpu_sub}. 전원·냉각 설계가 호환되는 공식 ROM일 때만 -6 옵션을 체크하세요.",
+        "gui.apply.spi_subsys_active_badge": "-6 Subsystem 허용",
+        "gui.dialog.spi.kv_cmd_subsys": "실행 명령 (-6 포함)",
+        "gui.dialog.spi.subsys_active_body": "'-6' Subsystem ID 불일치 허용 옵션이 켜져 있습니다 (ROM {rom_sub} → GPU {gpu_sub}). 동일 GPU 모델 및 전원/냉각 설계와 호환되는 공식 서명 ROM인지 확인하세요.",
+        "gui.dialog.spi.kv_subsys": "Subsystem ID",
+        "gui.dialog.spi.next_card": "실행 후 진행 단계",
+        "gui.dialog.spi.next_body": (
+            "• 1단계: backups/ 폴더에 전체 SPI 백업(--save) 저장\n"
+            "• 2단계: 공식 nvflash64로 검증된 서명 ROM 플래싱\n"
+            "• 3단계: 드라이버 정상 상태 확인 후 필요 시 다시 시작"
+        ),
+        "gui.dialog.apply.next_card": "적용 후 진행 단계",
+        "gui.dialog.apply.next_body": (
+            "• 1단계: 안전모드 긴급 복구 파일(.reg/.bat) 선 생성\n"
+            "• 2단계: 활성 HKLM 레지스트리 키에 체인 기록\n"
+            "• 3단계: 다시 시작 후 6단계 자동 검증 실행"
+        ),
+        "gui.editor.diff_empty": "변경 사항이 없습니다 — 위 항목을 조정하면 원본 → 변경 비교가 표시됩니다.",
+        "gui.monitor.throttle_none": "없음 (0x0)",
+        "tip.apply.spi_subsys_chk": "동일한 GPU 칩에 Subsystem ID만 다른 공식 서명 ROM을 덮어쓸 수 있도록\nnvflash64의 '-6' 옵션을 추가합니다.\n수정/미서명 ROM이나 다른 GPU 모델은 여전히 안전하게 차단됩니다.",
+        "tip.dlg.spi_cmd": "실제로 실행될 nvflash64 명령어입니다.\n서명 우회 옵션(-4/-5/--protectoff/--overrideid)은 절대 포함되지 않습니다.",
 
         # New localized labels replacing hardcoded strings
         "gui.verify.pwr_row_default": "기본 전력 한도 (W)",
@@ -2322,7 +2375,6 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "tip.mon.plot_clk": "최근 120초 동안의 코어·메모리 클럭 변화를 보여줍니다.",
         "tip.mon.pl_control": "nvidia-smi -pl로 전력 한도를 임시 변경합니다.\n관리자 권한이 필요하며 재부팅하면 기본값으로 돌아갑니다.",
         "tip.dlg.auto_reboot": "체크하면 작업 완료 후 언제든 취소할 수 있는\n15초 재부팅 카운트다운이 자동으로 시작됩니다.",
-        "tip.dlg.spi_cmd": "실제로 실행될 공식 nvflash64 명령어입니다.\n서명 우회 옵션(-4/-5/-6/--protectoff)은 절대 포함되지 않습니다.",
         "tip.dlg.confirm_apply": "오른쪽 안전 확인 4개 항목을 모두 체크해야 활성화됩니다.",
         "tip.dlg.confirm_spi": "오른쪽 안전 확인 4개 항목을 모두 체크해야 활성화됩니다.",
     },

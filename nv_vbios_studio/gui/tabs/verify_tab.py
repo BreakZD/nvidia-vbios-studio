@@ -77,8 +77,8 @@ class VerifyTab(QWidget):
         scroll.setWidgetResizable(True)
         content = QWidget()
         root = QVBoxLayout(content)
-        root.setContentsMargins(12, 10, 12, 10)
-        root.setSpacing(8)
+        root.setContentsMargins(14, 12, 14, 12)
+        root.setSpacing(10)
 
         # Overall status banner
         self.overall_frame, self.overall_lbl = make_banner(
@@ -140,6 +140,8 @@ class VerifyTab(QWidget):
 
             grid.addWidget(card, idx // 2, idx % 2)
             self._check_cards.append((t_lbl, badge, sum_lbl, ev_lbl))
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1)
         root.addLayout(grid)
 
         # Side-by-side Before vs After Power Table & Root Cause panel
@@ -295,6 +297,12 @@ class VerifyTab(QWidget):
         self.export_btn.setEnabled(True)
 
         label_txt, _, banner_tone = overall_status_meta(report.overall_status)
+        if report.overall_status in ("VERIFIED", "VERIFIED_EC_LIMITED"):
+            self.rollback_btn.setObjectName("")
+        else:
+            self.rollback_btn.setObjectName("dangerButton")
+        self.rollback_btn.style().unpolish(self.rollback_btn)
+        self.rollback_btn.style().polish(self.rollback_btn)
         name_map = {
             "success": "bannerSuccess",
             "warn": "bannerWarn",

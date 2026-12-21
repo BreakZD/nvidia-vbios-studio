@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QTextOption
 from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLayout,
+    QPlainTextEdit,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -23,6 +27,7 @@ from .theme import (
     COLORS,
     WrappedCheckBox,
     format_sha,
+    format_subsys_id,
     make_badge,
     make_banner,
     make_card,
@@ -58,15 +63,16 @@ class ApplyConfirmationDialog(QDialog):
         super().__init__(parent)
         resolved_action = action_label if action_label is not None else tr("gui.dialog.apply.default_action")
         self.setWindowTitle(tr("gui.dialog.apply.window_title"))
-        self.setMinimumWidth(900)
+        self.setMinimumWidth(980)
         self.setModal(True)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(14, 12, 14, 12)
-        root.setSpacing(10)
+        root.setSpacing(8)
 
         # Header row
         hdr = QHBoxLayout()
+        hdr.setSpacing(8)
         title = QLabel(tr("gui.dialog.apply.title"))
         title.setStyleSheet("font-size: 15px; font-weight: 700;")
         hdr.addWidget(title)
@@ -76,49 +82,57 @@ class ApplyConfirmationDialog(QDialog):
         hdr.addWidget(make_badge(resolved_action, "amber"))
         root.addLayout(hdr)
 
-        # 2-column zero-scroll body
+        # 2-column zero-scroll body (symmetric equal width & matched vertical edges)
         cols = QHBoxLayout()
         cols.setSpacing(12)
 
         # Left column: Target summary + compact banners
         left = QVBoxLayout()
-        left.setSpacing(8)
+        left.setSpacing(7)
         sum_card, sum_lay = make_card(tr("gui.dialog.apply.summary_card"), compact=True)
+        sum_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        sum_lay.setContentsMargins(12, 8, 12, 8)
+        sum_lay.setSpacing(3)
+        sum_lay.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
+        kv_w = 140
         sum_lay.addWidget(
-            make_kv_row(tr("gui.dialog.apply.kv_gpu"), f"{gpu_name}  ({pci_id})", key_width=118, compact=True)
+            make_kv_row(tr("gui.dialog.apply.kv_gpu"), f"{gpu_name}  ({pci_id})", key_width=kv_w, compact=True)
         )
         sum_lay.addWidget(
             make_kv_row(
                 tr("gui.dialog.apply.kv_driver"),
                 tr("gui.dialog.apply.driver_note", ver=driver_version),
-                key_width=118,
+                key_width=kv_w,
                 compact=True,
             )
         )
+        active_key_lbl = QLabel(f"HKLM\\{short_reg_key(active_reg_key)}" if active_reg_key else tr("gui.common.unknown"))
+        active_key_lbl.setObjectName("monoLabel")
+        active_key_lbl.setToolTip(f"HKLM\\{active_reg_key}" if active_reg_key else "")
+        active_key_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         sum_lay.addWidget(
             make_kv_row(
                 tr("gui.dialog.apply.kv_active_key"),
-                f"HKLM\\{active_reg_key}" if active_reg_key else tr("gui.common.unknown"),
-                mono=True,
-                key_width=118,
+                active_key_lbl,
+                key_width=kv_w,
                 compact=True,
             )
         )
         if stale_reg_keys:
             ignored = ", ".join(short_reg_key(k) for k in stale_reg_keys)
-            sum_lay.addWidget(
-                make_kv_row(
-                    tr("gui.dialog.apply.kv_stale_keys"),
-                    tr("gui.dialog.apply.stale_note", keys=ignored),
-                    key_width=118,
-                    compact=True,
-                )
+            stale_row = make_kv_row(
+                tr("gui.dialog.apply.kv_stale_keys"),
+                tr("gui.dialog.apply.stale_note", keys=ignored),
+                key_width=kv_w,
+                compact=True,
             )
+            stale_row.setToolTip("\n".join(f"HKLM\\{k}" for k in stale_reg_keys))
+            sum_lay.addWidget(stale_row)
         sum_lay.addWidget(
             make_kv_row(
                 tr("gui.dialog.apply.kv_chain"),
                 tr("gui.dialog.apply.chain_val", range=chain_range, size=chain_size),
-                key_width=118,
+                key_width=kv_w,
                 compact=True,
             )
         )
@@ -126,16 +140,16 @@ class ApplyConfirmationDialog(QDialog):
         sha_lbl.setObjectName("monoLabel")
         sha_lbl.setToolTip(chain_sha256)
         sha_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        sum_lay.addWidget(make_kv_row(tr("gui.dialog.apply.kv_sha"), sha_lbl, key_width=118, compact=True))
+        sum_lay.addWidget(make_kv_row(tr("gui.dialog.apply.kv_sha"), sha_lbl, key_width=kv_w, compact=True))
         sum_lay.addWidget(
             make_kv_row(
                 tr("gui.dialog.apply.kv_power"),
                 f"{before_power}  →  {after_power}",
-                key_width=118,
+                key_width=kv_w,
                 compact=True,
             )
         )
-        left.addWidget(sum_card)
+        left.addWidget(sum_card, 0)
 
         if (
             rom_vbios_version
@@ -175,14 +189,13 @@ class ApplyConfirmationDialog(QDialog):
             compact=True,
         )
         left.addWidget(rec_b)
-        left.addStretch(1)
-        cols.addLayout(left, 11)
+        cols.addLayout(left, 1)
 
         # Right column: All 4 mandatory checkboxes + auto-reboot visible simultaneously
         right = QVBoxLayout()
-        right.setSpacing(8)
+        right.setSpacing(7)
         chk_card, chk_lay = make_card(tr("gui.dialog.apply.checks_card"), elevated=True, compact=True)
-        chk_lay.setSpacing(7)
+        chk_lay.setSpacing(10)
         self._checks: list[WrappedCheckBox] = []
         items = [
             tr("gui.dialog.apply.chk1"),
@@ -195,7 +208,16 @@ class ApplyConfirmationDialog(QDialog):
             cb.toggled.connect(self._update_confirm_state)
             self._checks.append(cb)
             chk_lay.addWidget(cb)
+        chk_lay.addStretch(1)
         right.addWidget(chk_card, 1)
+
+        next_card, _ = make_banner(
+            tr("gui.dialog.apply.next_body"),
+            tone="neutral",
+            title=tr("gui.dialog.apply.next_card"),
+            compact=True,
+        )
+        right.addWidget(next_card, 0)
 
         rb_card, rb_lay = make_card(None, compact=True)
         self.auto_reboot_checkbox = WrappedCheckBox(
@@ -204,8 +226,8 @@ class ApplyConfirmationDialog(QDialog):
         self.auto_reboot_checkbox.setChecked(True)
         self.auto_reboot_checkbox.setToolTip(tr("tip.dlg.auto_reboot"))
         rb_lay.addWidget(self.auto_reboot_checkbox)
-        right.addWidget(rb_card)
-        cols.addLayout(right, 10)
+        right.addWidget(rb_card, 0)
+        cols.addLayout(right, 1)
 
         root.addLayout(cols, 1)
 
@@ -215,7 +237,10 @@ class ApplyConfirmationDialog(QDialog):
         self.cancel_btn = QPushButton(qt_escape_amp(tr("gui.common.cancel")))
         self.cancel_btn.setMinimumHeight(34)
         self.cancel_btn.clicked.connect(self.reject)
-        self.confirm_btn = QPushButton(qt_escape_amp(tr("gui.dialog.apply.confirm_btn")))
+        confirm_label = tr("gui.dialog.apply.confirm_btn")
+        if dry_run:
+            confirm_label = f"{confirm_label} [{tr('gui.common.dry_run')}]"
+        self.confirm_btn = QPushButton(qt_escape_amp(confirm_label))
         self.confirm_btn.setObjectName("primaryButton")
         self.confirm_btn.setMinimumHeight(34)
         self.confirm_btn.setEnabled(False)
@@ -224,7 +249,8 @@ class ApplyConfirmationDialog(QDialog):
         btn_row.addWidget(self.cancel_btn)
         btn_row.addWidget(self.confirm_btn)
         root.addLayout(btn_row)
-        self.resize(980, 480)
+        root.activate()
+        self.resize(1000, max(540, min(610, self.sizeHint().height())))
 
     def _update_confirm_state(self) -> None:
         self.confirm_btn.setEnabled(all(c.isChecked() for c in self._checks))
@@ -253,30 +279,35 @@ class UnloadConfirmationDialog(QDialog):
         self.setModal(True)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(14, 12, 14, 12)
-        root.setSpacing(9)
+        root.setContentsMargins(16, 14, 16, 14)
+        root.setSpacing(10)
 
         hdr = QHBoxLayout()
+        hdr.setSpacing(8)
         t = QLabel(tr("gui.dialog.unload.title"))
         t.setStyleSheet("font-size: 15px; font-weight: 700;")
         hdr.addWidget(t)
         hdr.addStretch(1)
         if dry_run:
-            hdr.addWidget(make_badge(tr("gui.common.dry_run"), "cyan"))
+            hdr.addWidget(make_badge(tr("gui.common.dry_run_sim"), "cyan"))
         root.addLayout(hdr)
 
         card, cl = make_card(tr("gui.dialog.unload.card"), compact=True)
-        cl.addWidget(make_kv_row(tr("gui.dialog.unload.kv_gpu"), gpu_name, key_width=118, compact=True))
+        cl.addWidget(make_kv_row(tr("gui.dialog.unload.kv_gpu"), gpu_name, key_width=130, compact=True))
+        key_lbl = QLabel(f"HKLM\\{short_reg_key(active_reg_key)}" if active_reg_key else tr("gui.common.unknown"))
+        key_lbl.setObjectName("monoLabel")
+        key_lbl.setToolTip(f"HKLM\\{active_reg_key}" if active_reg_key else "")
+        key_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         cl.addWidget(
             make_kv_row(
-                tr("gui.dialog.unload.kv_key"), f"HKLM\\{active_reg_key}", mono=True, key_width=118, compact=True
+                tr("gui.dialog.unload.kv_key"), key_lbl, key_width=130, compact=True
             )
         )
         cl.addWidget(
             make_kv_row(
                 tr("gui.dialog.unload.kv_action"),
                 tr("gui.dialog.unload.action_desc"),
-                key_width=118,
+                key_width=130,
                 compact=True,
             )
         )
@@ -291,6 +322,7 @@ class UnloadConfirmationDialog(QDialog):
             root.addWidget(b)
 
         chk_card, chk_lay = make_card(None, elevated=True, compact=True)
+        chk_lay.setSpacing(10)
         self.confirm_chk = WrappedCheckBox(tr("gui.dialog.unload.confirm_chk"), font_size=12)
         self.confirm_chk.toggled.connect(lambda v: self.ok_btn.setEnabled(v))
         chk_lay.addWidget(self.confirm_chk)
@@ -307,7 +339,10 @@ class UnloadConfirmationDialog(QDialog):
         cancel_btn = QPushButton(qt_escape_amp(tr("gui.common.cancel")))
         cancel_btn.setMinimumHeight(34)
         cancel_btn.clicked.connect(self.reject)
-        self.ok_btn = QPushButton(qt_escape_amp(tr("gui.dialog.unload.ok_btn")))
+        ok_label = tr("gui.dialog.unload.ok_btn")
+        if dry_run:
+            ok_label = f"{ok_label} [{tr('gui.common.dry_run')}]"
+        self.ok_btn = QPushButton(qt_escape_amp(ok_label))
         self.ok_btn.setObjectName("warnButton")
         self.ok_btn.setMinimumHeight(34)
         self.ok_btn.setEnabled(False)
@@ -339,57 +374,108 @@ class SpiFlashConfirmationDialog(QDialog):
         locking_procs: list[str] | None = None,
         battery_warning: str | None = None,
         subsys_warning: str | None = None,
+        allow_subsys_override: bool = False,
+        rom_subsystem_id: int | None = None,
+        gpu_subsystem_id: int | None = None,
         dry_run: bool = False,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("gui.dialog.spi.window_title"))
-        self.setMinimumWidth(900)
+        self.setMinimumWidth(980)
         self.setModal(True)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(14, 12, 14, 12)
-        root.setSpacing(10)
+        root.setSpacing(8)
 
         # Header row
         hdr = QHBoxLayout()
+        hdr.setSpacing(8)
         title = QLabel(tr("gui.dialog.spi.title"))
         title.setStyleSheet("font-size: 15px; font-weight: 700;")
         hdr.addWidget(title)
         hdr.addStretch(1)
+        if allow_subsys_override:
+            hdr.addWidget(make_badge(tr("gui.apply.spi_subsys_active_badge"), "amber"))
         if dry_run:
             hdr.addWidget(make_badge(tr("gui.common.dry_run_sim"), "cyan"))
         hdr.addWidget(make_badge(signature_status_label, signature_tone))
         root.addLayout(hdr)
 
-        # 2-column zero-scroll body
+        # 2-column zero-scroll body (symmetric equal width & matched vertical edges)
         cols = QHBoxLayout()
         cols.setSpacing(12)
 
         # Left column: Summary + mitigation + warnings
         left = QVBoxLayout()
-        left.setSpacing(8)
+        left.setSpacing(10)
         sum_card, sum_lay = make_card(tr("gui.dialog.spi.card"), compact=True)
+        sum_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        sum_lay.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
+        sum_lay.setSpacing(6)
+        kv_w = 126
         sum_lay.addWidget(
-            make_kv_row(tr("gui.dialog.spi.kv_gpu"), f"{gpu_name}  ({pci_id})", key_width=105, compact=True)
+            make_kv_row(tr("gui.dialog.spi.kv_gpu"), f"{gpu_name}  ({pci_id})", key_width=kv_w, compact=True)
         )
-        sum_lay.addWidget(
-            make_kv_row(tr("gui.dialog.spi.kv_nvflash"), nvflash_path, mono=True, key_width=105, compact=True)
-        )
-        sum_lay.addWidget(
-            make_kv_row(tr("gui.dialog.spi.kv_rom"), rom_path, mono=True, key_width=105, compact=True)
-        )
+        nvf_lbl = QLabel(nvflash_path)
+        nvf_lbl.setObjectName("monoLabel")
+        nvf_lbl.setWordWrap(False)
+        nvf_lbl.setToolTip(nvflash_path)
+        nvf_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        sum_lay.addWidget(make_kv_row(tr("gui.dialog.spi.kv_nvflash"), nvf_lbl, key_width=kv_w, compact=True))
+
+        rom_lbl = QLabel(rom_path)
+        rom_lbl.setObjectName("monoLabel")
+        rom_lbl.setWordWrap(False)
+        rom_lbl.setToolTip(rom_path)
+        rom_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        sum_lay.addWidget(make_kv_row(tr("gui.dialog.spi.kv_rom"), rom_lbl, key_width=kv_w, compact=True))
+
         sum_lay.addWidget(
             make_kv_row(
                 tr("gui.dialog.spi.kv_sig"),
                 make_badge(signature_status_label, signature_tone),
-                key_width=105,
+                key_width=kv_w,
                 compact=True,
             )
         )
-        cmd_row = make_kv_row(tr("gui.dialog.spi.kv_cmd"), command_preview, mono=True, key_width=105, compact=True)
-        cmd_row.setToolTip(tr("tip.dlg.spi_cmd"))
-        sum_lay.addWidget(cmd_row)
-        left.addWidget(sum_card)
+
+        if rom_subsystem_id is not None or gpu_subsystem_id is not None:
+            rom_sub_s = format_subsys_id(rom_subsystem_id)
+            gpu_sub_s = format_subsys_id(gpu_subsystem_id)
+            if rom_subsystem_id is not None and gpu_subsystem_id is not None and rom_subsystem_id != gpu_subsystem_id:
+                subsys_txt = f"ROM {rom_sub_s}  →  GPU {gpu_sub_s}"
+            elif rom_subsystem_id is not None and gpu_subsystem_id is not None:
+                subsys_txt = f"{rom_sub_s} (Match)"
+            else:
+                subsys_txt = f"ROM {rom_sub_s}  /  GPU {gpu_sub_s}"
+            subsys_lbl = QLabel(subsys_txt)
+            subsys_lbl.setObjectName("monoLabel")
+            if rom_subsystem_id != gpu_subsystem_id and rom_subsystem_id is not None and gpu_subsystem_id is not None:
+                subsys_lbl.setStyleSheet(f"color: {COLORS['amber']}; font-family: 'Cascadia Mono', 'Consolas', monospace; font-size: 11px; font-weight: 700;")
+            sum_lay.addWidget(make_kv_row(tr("gui.dialog.spi.kv_subsys"), subsys_lbl, key_width=kv_w, compact=True))
+
+        cmd_key = tr("gui.dialog.spi.kv_cmd_subsys") if allow_subsys_override else tr("gui.dialog.spi.kv_cmd")
+        cmd_lbl = QLabel(cmd_key)
+        cmd_lbl.setObjectName("mutedLabel")
+        cmd_lbl.setStyleSheet(f"color: {COLORS['muted']}; font-size: 11px; margin-top: 2px;")
+        sum_lay.addWidget(cmd_lbl)
+
+        self.cmd_box = QPlainTextEdit(command_preview)
+        self.cmd_box.setReadOnly(True)
+        self.cmd_box.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        self.cmd_box.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        self.cmd_box.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.cmd_box.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.cmd_box.setFixedHeight(54)
+        self.cmd_box.setToolTip(tr("tip.dlg.spi_cmd"))
+        self.cmd_box.setStyleSheet(
+            f"QPlainTextEdit {{ background-color: #0C0F13; color: {COLORS['text']}; "
+            f"border: 1px solid {COLORS['border_strong']}; border-radius: 5px; "
+            f"font-size: 11px; padding: 6px 8px; }}"
+        )
+        sum_lay.addWidget(self.cmd_box)
+        left.addWidget(sum_card, 0)
 
         drv_banner, _ = make_banner(
             tr("gui.dialog.spi.driver_body"),
@@ -418,7 +504,20 @@ class SpiFlashConfirmationDialog(QDialog):
             )
             left.addWidget(batt_b)
 
-        if subsys_warning:
+        self.subsys_active_banner = None
+        if allow_subsys_override:
+            self.subsys_active_banner, _ = make_banner(
+                tr(
+                    "gui.dialog.spi.subsys_active_body",
+                    rom_sub=format_subsys_id(rom_subsystem_id),
+                    gpu_sub=format_subsys_id(gpu_subsystem_id),
+                ),
+                tone="warn",
+                title=tr("gui.dialog.spi.subsys_title"),
+                compact=True,
+            )
+            left.addWidget(self.subsys_active_banner)
+        elif subsys_warning:
             sub_b, _ = make_banner(
                 subsys_warning,
                 tone="warn",
@@ -427,14 +526,13 @@ class SpiFlashConfirmationDialog(QDialog):
             )
             left.addWidget(sub_b)
 
-        left.addStretch(1)
-        cols.addLayout(left, 11)
+        cols.addLayout(left, 1)
 
         # Right column: All 4 mandatory checkboxes + auto-reboot visible simultaneously
         right = QVBoxLayout()
-        right.setSpacing(8)
+        right.setSpacing(10)
         chk_card, chk_lay = make_card(tr("gui.dialog.spi.chk_card"), elevated=True, compact=True)
-        chk_lay.setSpacing(7)
+        chk_lay.setSpacing(10)
         self._checks: list[WrappedCheckBox] = []
         items = [
             tr("gui.dialog.spi.chk1"),
@@ -447,7 +545,16 @@ class SpiFlashConfirmationDialog(QDialog):
             cb.toggled.connect(self._update_confirm_state)
             self._checks.append(cb)
             chk_lay.addWidget(cb)
+        chk_lay.addStretch(1)
         right.addWidget(chk_card, 1)
+
+        next_card, _ = make_banner(
+            tr("gui.dialog.spi.next_body"),
+            tone="neutral",
+            title=tr("gui.dialog.spi.next_card"),
+            compact=True,
+        )
+        right.addWidget(next_card, 0)
 
         rb_card, rb_lay = make_card(None, compact=True)
         self.auto_reboot_checkbox = WrappedCheckBox(
@@ -456,8 +563,8 @@ class SpiFlashConfirmationDialog(QDialog):
         self.auto_reboot_checkbox.setChecked(True)
         self.auto_reboot_checkbox.setToolTip(tr("tip.dlg.auto_reboot"))
         rb_lay.addWidget(self.auto_reboot_checkbox)
-        right.addWidget(rb_card)
-        cols.addLayout(right, 10)
+        right.addWidget(rb_card, 0)
+        cols.addLayout(right, 1)
 
         root.addLayout(cols, 1)
 
@@ -467,7 +574,10 @@ class SpiFlashConfirmationDialog(QDialog):
         self.cancel_btn = QPushButton(qt_escape_amp(tr("gui.common.cancel")))
         self.cancel_btn.setMinimumHeight(34)
         self.cancel_btn.clicked.connect(self.reject)
-        self.confirm_btn = QPushButton(qt_escape_amp(tr("gui.dialog.spi.confirm_btn")))
+        confirm_label = tr("gui.dialog.spi.confirm_btn")
+        if dry_run:
+            confirm_label = f"{confirm_label} [{tr('gui.common.dry_run')}]"
+        self.confirm_btn = QPushButton(qt_escape_amp(confirm_label))
         self.confirm_btn.setObjectName("dangerButton")
         self.confirm_btn.setMinimumHeight(34)
         self.confirm_btn.setEnabled(False)
@@ -476,7 +586,8 @@ class SpiFlashConfirmationDialog(QDialog):
         btn_row.addWidget(self.cancel_btn)
         btn_row.addWidget(self.confirm_btn)
         root.addLayout(btn_row)
-        self.resize(980, 480)
+        root.activate()
+        self.resize(1000, max(540, min(610, self.sizeHint().height())))
 
     def _update_confirm_state(self) -> None:
         self.confirm_btn.setEnabled(all(c.isChecked() for c in self._checks))
@@ -628,7 +739,7 @@ class PostRebootReportDialog(QDialog):
     def __init__(self, report: VerificationReport, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("gui.dialog.report.window_title"))
-        self.setMinimumSize(760, 480)
+        self.setMinimumSize(840, 540)
         self.setModal(True)
 
         self.rollback_requested = False
@@ -669,31 +780,41 @@ class PostRebootReportDialog(QDialog):
                 tr("gui.dialog.report.col_summary"),
             ]
         )
-        tbl.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        tbl.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        tbl.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        tbl.setColumnWidth(0, 265)
+        tbl.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
+        tbl.setColumnWidth(1, 88)
         tbl.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         tbl.verticalHeader().setVisible(False)
-        tbl.verticalHeader().setMinimumSectionSize(34)
+        tbl.verticalHeader().setMinimumSectionSize(44)
+        tbl.setWordWrap(True)
+        tbl.setTextElideMode(Qt.TextElideMode.ElideNone)
         tbl.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        tbl.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        tbl.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         tbl.setAlternatingRowColors(True)
 
         for row, chk in enumerate(report.checks):
             tbl.setItem(row, 0, QTableWidgetItem(chk.title))
             st_lbl, st_tone = check_status_meta(chk.status)
             badge = make_badge(st_lbl, st_tone)
+            badge.setMinimumWidth(58)
             wrap = QWidget()
             wl = QHBoxLayout(wrap)
-            wl.setContentsMargins(4, 2, 4, 2)
+            wl.setContentsMargins(6, 4, 6, 4)
+            wl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             wl.addWidget(badge)
             tbl.setCellWidget(row, 1, wrap)
             tbl.setItem(row, 2, QTableWidgetItem(chk.summary))
         tbl.resizeRowsToContents()
+        tbl.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         root.addWidget(tbl, 1)
 
         # Buttons
         btns = QHBoxLayout()
         self.rollback_btn = QPushButton(tr("gui.dialog.report.rollback_btn"))
-        self.rollback_btn.setObjectName("dangerButton")
+        if report.overall_status not in ("VERIFIED", "VERIFIED_EC_LIMITED"):
+            self.rollback_btn.setObjectName("dangerButton")
         self.rollback_btn.clicked.connect(self._on_rollback)
         self.rollback_btn.setVisible(report.overall_status != "UNLOADED")
         btns.addWidget(self.rollback_btn)
@@ -707,6 +828,7 @@ class PostRebootReportDialog(QDialog):
         btns.addWidget(self.details_btn)
         btns.addWidget(close_btn)
         root.addLayout(btns)
+        self.resize(860, 560)
 
     def _on_rollback(self) -> None:
         self.rollback_requested = True

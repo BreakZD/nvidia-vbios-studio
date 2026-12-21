@@ -91,8 +91,8 @@ class MonitorTab(QWidget):
         scroll.setWidgetResizable(True)
         content = QWidget()
         root = QVBoxLayout(content)
-        root.setContentsMargins(12, 10, 12, 10)
-        root.setSpacing(8)
+        root.setContentsMargins(14, 12, 14, 12)
+        root.setSpacing(10)
 
         # Control Bar
         ctrl = QHBoxLayout()
@@ -151,7 +151,8 @@ class MonitorTab(QWidget):
         )
 
         self.clk_plot = self._make_plot(tr("gui.monitor.plot_clk_title"), "MHz")
-        self.clk_legend = self.clk_plot.addLegend(offset=(10, 10))
+        self.clk_legend = self.clk_plot.addLegend(offset=(10, -10))
+        self.clk_plot.getPlotItem().getViewBox().setDefaultPadding(0.14)
         self.curve_gr = self.clk_plot.plot(
             pen=pg.mkPen(COLORS["cyan"], width=2.0), name=tr("gui.monitor.curve_gr")
         )
@@ -161,7 +162,7 @@ class MonitorTab(QWidget):
 
         # Side-by-side Temp & Clock charts so all 3 fit cleanly on one screen
         lower_plots = QHBoxLayout()
-        lower_plots.setSpacing(8)
+        lower_plots.setSpacing(10)
         lower_plots.addWidget(self.temp_plot, 1)
         lower_plots.addWidget(self.clk_plot, 1)
         root.addLayout(lower_plots)
@@ -240,7 +241,7 @@ class MonitorTab(QWidget):
             self.toggle_btn.setText(tr("gui.monitor.pause_btn"))
             self.state_lbl.setText(tr("gui.monitor.state_running"))
         self.clear_btn.setText(tr("gui.monitor.clear_btn"))
-        self.throttle_lbl.setText(tr("gui.monitor.throttle_fmt", val=self._last_throttle))
+        self.throttle_lbl.setText(self._format_throttle_label(self._last_throttle))
 
         set_kpi_title(self.tile_pwr, tr("gui.monitor.kpi_pwr"))
         set_kpi_title(self.tile_tmp, tr("gui.monitor.kpi_tmp"))
@@ -280,6 +281,13 @@ class MonitorTab(QWidget):
         self.pl_note.setText(tr("gui.monitor.pl_note"))
         self._refresh_pl_range_label()
         self._apply_tooltips()
+
+    @staticmethod
+    def _format_throttle_label(raw: str) -> str:
+        val = (raw or "").strip()
+        if val == "0x0":
+            val = tr("gui.monitor.throttle_none")
+        return tr("gui.monitor.throttle_fmt", val=val or "-")
 
     def _refresh_pl_range_label(self) -> None:
         gpu = self._gpu
@@ -431,7 +439,7 @@ class MonitorTab(QWidget):
         self.kpi_util.setText(f"{gu}/{mu}")
         self.kpi_ps.setText(sample.pstate or na)
         self._last_throttle = sample.throttle_reasons or "0x0"
-        self.throttle_lbl.setText(tr("gui.monitor.throttle_fmt", val=self._last_throttle))
+        self.throttle_lbl.setText(self._format_throttle_label(self._last_throttle))
 
     def _on_apply_pl(self) -> None:
         watts = self.pl_spin.value()

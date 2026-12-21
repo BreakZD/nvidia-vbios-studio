@@ -52,6 +52,17 @@ COLORS = {
 FONT_STACK = "'Segoe UI', 'Malgun Gothic', sans-serif"
 MONO_STACK = "'Cascadia Mono', 'Consolas', 'Courier New', monospace"
 
+
+def _asset_qss_url(filename: str) -> str:
+    """Return a forward-slash Qt QSS url(...) path for a bundled asset."""
+    path = get_resource_dir() / "nv_vbios_studio" / "assets" / filename
+    return path.resolve().as_posix()
+
+
+_CHECK_SVG = _asset_qss_url("check_dark.svg")
+_CHEVRON_DOWN_SVG = _asset_qss_url("chevron_down.svg")
+_CHEVRON_UP_SVG = _asset_qss_url("chevron_up.svg")
+
 APP_QSS = f"""
 * {{
     font-family: {FONT_STACK};
@@ -214,9 +225,9 @@ QPushButton:pressed {{
 }}
 
 QPushButton:disabled {{
-    background-color: {COLORS['card']};
-    color: {COLORS['subtle']};
-    border-color: {COLORS['border']};
+    background-color: #262C36;
+    color: #6B7280;
+    border-color: #374151;
 }}
 
 QPushButton#primaryButton {{
@@ -236,9 +247,9 @@ QPushButton#primaryButton:pressed {{
 }}
 
 QPushButton#primaryButton:disabled {{
-    background-color: #2C3A16;
-    color: #879A6B;
-    border-color: #36471C;
+    background-color: #262C36;
+    color: #6B7280;
+    border-color: #374151;
 }}
 
 QPushButton#dangerButton {{
@@ -254,9 +265,9 @@ QPushButton#dangerButton:hover {{
 }}
 
 QPushButton#dangerButton:disabled {{
-    background-color: #3A1D20;
-    color: #885C60;
-    border-color: #4A2428;
+    background-color: #262C36;
+    color: #6B7280;
+    border-color: #374151;
 }}
 
 QPushButton#warnButton {{
@@ -271,9 +282,9 @@ QPushButton#warnButton:hover {{
 }}
 
 QPushButton#warnButton:disabled {{
-    background-color: #3A2E14;
-    color: #8E7848;
-    border-color: #4D3C1A;
+    background-color: #262C36;
+    color: #6B7280;
+    border-color: #374151;
 }}
 
 QLineEdit, QDoubleSpinBox, QSpinBox, QComboBox {{
@@ -296,6 +307,64 @@ QLineEdit:disabled, QDoubleSpinBox:disabled, QSpinBox:disabled {{
     border-color: {COLORS['border']};
 }}
 
+QComboBox {{
+    padding-right: 26px;
+}}
+
+QComboBox::drop-down {{
+    subcontrol-origin: padding;
+    subcontrol-position: top right;
+    width: 24px;
+    border: none;
+    background: transparent;
+}}
+
+QComboBox::down-arrow {{
+    image: url("{_CHEVRON_DOWN_SVG}");
+    width: 12px;
+    height: 12px;
+}}
+
+QDoubleSpinBox, QSpinBox {{
+    padding-right: 24px;
+}}
+
+QDoubleSpinBox::up-button, QSpinBox::up-button {{
+    subcontrol-origin: border;
+    subcontrol-position: top right;
+    width: 22px;
+    border-left: 1px solid {COLORS['border']};
+    border-bottom: 1px solid {COLORS['border']};
+    border-top-right-radius: 4px;
+    background-color: {COLORS['elevated']};
+}}
+
+QDoubleSpinBox::down-button, QSpinBox::down-button {{
+    subcontrol-origin: border;
+    subcontrol-position: bottom right;
+    width: 22px;
+    border-left: 1px solid {COLORS['border']};
+    border-bottom-right-radius: 4px;
+    background-color: {COLORS['elevated']};
+}}
+
+QDoubleSpinBox::up-button:hover, QSpinBox::up-button:hover,
+QDoubleSpinBox::down-button:hover, QSpinBox::down-button:hover {{
+    background-color: #2A3442;
+}}
+
+QDoubleSpinBox::up-arrow, QSpinBox::up-arrow {{
+    image: url("{_CHEVRON_UP_SVG}");
+    width: 10px;
+    height: 10px;
+}}
+
+QDoubleSpinBox::down-arrow, QSpinBox::down-arrow {{
+    image: url("{_CHEVRON_DOWN_SVG}");
+    width: 10px;
+    height: 10px;
+}}
+
 QPlainTextEdit, QTextEdit {{
     background-color: #0C0F13;
     color: {COLORS['text']};
@@ -316,6 +385,10 @@ QTableWidget {{
     selection-background-color: {COLORS['accent_dim']};
     selection-color: {COLORS['text']};
     font-size: 12px;
+}}
+
+QTableWidget::item {{
+    padding: 4px 8px;
 }}
 
 QHeaderView::section {{
@@ -346,6 +419,7 @@ QCheckBox::indicator {{
 QCheckBox::indicator:checked {{
     background-color: {COLORS['accent']};
     border-color: {COLORS['accent']};
+    image: url("{_CHECK_SVG}");
 }}
 
 QRadioButton {{
@@ -359,17 +433,21 @@ QRadioButton:disabled {{
 }}
 
 QRadioButton::indicator {{
-    width: 16px;
-    height: 16px;
+    width: 14px;
+    height: 14px;
     border-radius: 8px;
-    border: 1px solid {COLORS['border_strong']};
+    border: 2px solid {COLORS['border_strong']};
     background-color: {COLORS['bg']};
 }}
 
 QRadioButton::indicator:checked {{
-    background-color: {COLORS['accent']};
-    border: 3px solid {COLORS['bg']};
-    outline: 1px solid {COLORS['accent']};
+    border: 2px solid {COLORS['accent']};
+    background-color: qradialgradient(
+        cx:0.5, cy:0.5, radius:0.46,
+        fx:0.5, fy:0.5,
+        stop:0 {COLORS['accent']}, stop:0.62 {COLORS['accent']},
+        stop:0.66 {COLORS['bg']}, stop:1 {COLORS['bg']}
+    );
 }}
 
 QRadioButton::indicator:disabled {{
@@ -497,11 +575,11 @@ def make_card(
     frame.setObjectName("cardElevated" if elevated else "card")
     layout = QVBoxLayout(frame)
     if compact:
-        layout.setContentsMargins(10, 8, 10, 8)
-        layout.setSpacing(5)
-    else:
         layout.setContentsMargins(12, 10, 12, 10)
         layout.setSpacing(6)
+    else:
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(8)
     if title:
         title_lbl = QLabel(title)
         title_lbl.setObjectName("cardTitle")
@@ -544,20 +622,21 @@ def make_kv_row(
     value_widget: QWidget | str,
     mono: bool = False,
     *,
-    key_width: int = 125,
+    key_width: int = 128,
     compact: bool = False,
 ) -> QWidget:
-    """Create a compact horizontal key-value row."""
+    """Create a compact horizontal key-value row with left-aligned badges and crisp key alignment."""
     row = QWidget()
     h = QHBoxLayout(row)
-    h.setContentsMargins(0, 0 if compact else 1, 0, 0 if compact else 1)
-    h.setSpacing(8 if compact else 10)
+    h.setContentsMargins(0, 1 if compact else 2, 0, 1 if compact else 2)
+    h.setSpacing(10)
     k = QLabel(key_text)
     k.setObjectName("mutedLabel")
-    k.setMinimumWidth(key_width)
+    k.setFixedWidth(key_width)
+    k.setWordWrap(True)
     if compact:
         k.setStyleSheet(f"color: {COLORS['muted']}; font-size: 11px;")
-    h.addWidget(k, 0, Qt.AlignmentFlag.AlignTop if compact else Qt.AlignmentFlag.AlignVCenter)
+
     if isinstance(value_widget, str):
         v = QLabel(value_widget)
         v.setWordWrap(True)
@@ -566,9 +645,21 @@ def make_kv_row(
             v.setObjectName("monoLabel")
         elif compact:
             v.setStyleSheet("font-size: 11px;")
-        h.addWidget(v, 1)
+        h.addWidget(k, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        h.addWidget(v, 1, Qt.AlignmentFlag.AlignTop)
     else:
-        h.addWidget(value_widget, 1)
+        sp = value_widget.sizePolicy()
+        is_fixed_h = sp.horizontalPolicy() in (
+            QSizePolicy.Policy.Maximum,
+            QSizePolicy.Policy.Fixed,
+        )
+        if is_fixed_h:
+            h.addWidget(k, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            h.addWidget(value_widget, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            h.addStretch(1)
+        else:
+            h.addWidget(k, 0, Qt.AlignmentFlag.AlignLeft | (Qt.AlignmentFlag.AlignTop if compact else Qt.AlignmentFlag.AlignVCenter))
+            h.addWidget(value_widget, 1)
     return row
 
 
@@ -714,6 +805,13 @@ def set_banner_text(frame: QFrame, text: str, title: str | None = None) -> None:
             m_item.widget().setText(text)
 
 
+def format_subsys_id(subsys_id: int | None) -> str:
+    """Format a 32-bit PCI Subsystem ID (e.g. 0x8D40103C) to nvflash format (103C:8D40)."""
+    if subsys_id is None:
+        return "-"
+    return f"{(subsys_id & 0xFFFF):04X}:{(subsys_id >> 16) & 0xFFFF:04X}"
+
+
 def short_reg_key(subpath: str) -> str:
     """Format a display class registry subpath compactly (e.g. ...\\0002)."""
     if not subpath:
@@ -763,20 +861,29 @@ class WrappedCheckBox(QWidget):
     ) -> None:
         super().__init__(parent)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 2, 0, 2)
-        lay.setSpacing(8)
+        lay.setContentsMargins(0, 3, 0, 3)
+        lay.setSpacing(10)
 
         self._box = QCheckBox()
+        self._box.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self._box.setStyleSheet(
+            "QCheckBox { spacing: 0px; margin: 0px; padding: 0px; }"
+            "QCheckBox::indicator { margin-top: 2px; }"
+        )
         self._box.toggled.connect(self.toggled.emit)
-        lay.addWidget(self._box, 0, Qt.AlignmentFlag.AlignTop)
+        lay.addWidget(self._box, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
 
         self._label = QLabel(text)
         self._label.setWordWrap(True)
         self._label.setTextFormat(Qt.TextFormat.PlainText)
+        self._label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         weight = "700" if bold else "400"
-        self._label.setStyleSheet(f"font-size: {font_size}px; font-weight: {weight}; padding-top: 1px;")
-        lay.addWidget(self._label, 1)
+        self._label.setStyleSheet(
+            f"font-size: {font_size}px; font-weight: {weight}; padding-top: 0px; margin-top: 0px;"
+        )
+        lay.addWidget(self._label, 1, Qt.AlignmentFlag.AlignTop)
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         if self.isEnabled() and event.button() == Qt.MouseButton.LeftButton:

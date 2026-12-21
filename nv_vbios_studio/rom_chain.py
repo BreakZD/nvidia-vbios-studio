@@ -515,6 +515,31 @@ def inspect_rom_universal(data: bytes) -> dict[str, Any]:
     legacy_offset: int | None = legacy_img.start if legacy_img is not None else None
     vendor_id: int | None = legacy_img.vendor_id if legacy_img is not None else None
     device_id: int | None = legacy_img.device_id if legacy_img is not None else None
+    subsystem_id: int | None = None
+    if legacy_offset is not None and legacy_offset + 0x1A <= len(raw):
+        try:
+            pcir_rel = struct.unpack_from("<H", raw, legacy_offset + 0x18)[0]
+            pcir_off = legacy_offset + pcir_rel
+            if pcir_off + 0x0C <= len(raw) and raw[pcir_off : pcir_off + 4] == SIG_PCIR:
+                pcir_len = struct.unpack_from("<H", raw, pcir_off + 0x0A)[0]
+                npde_aligned = (pcir_off + pcir_len + 0x0F) & ~0x0F
+                search_start = pcir_off + pcir_len
+                search_end = min(search_start + 0x40, len(raw) - 0x14)
+                npde_off: int | None = None
+                if npde_aligned + 0x14 <= len(raw) and raw[npde_aligned : npde_aligned + 4] == b"NPDE":
+                    npde_off = npde_aligned
+                elif search_end > search_start:
+                    found_idx = raw.find(b"NPDE", search_start, search_end + 4)
+                    if found_idx >= 0 and found_idx + 0x14 <= len(raw):
+                        npde_off = found_idx
+                if npde_off is not None:
+                    npde_len = struct.unpack_from("<H", raw, npde_off + 6)[0]
+                    if npde_len >= 0x14:
+                        sub_ven, sub_dev = struct.unpack_from("<HH", raw, npde_off + 0x10)
+                        if sub_ven != 0:
+                            subsystem_id = (sub_dev << 16) | sub_ven
+        except struct.error:
+            pass
     pci_id: str | None = (
         f"{vendor_id:04x}:{device_id:04x}"
         if vendor_id is not None and device_id is not None
@@ -566,6 +591,7 @@ def inspect_rom_universal(data: bytes) -> dict[str, Any]:
         "legacy_offset": legacy_offset,
         "vendor_id": vendor_id,
         "device_id": device_id,
+        "subsystem_id": subsystem_id,
         "pci_id": pci_id,
         "family": family,
         "generation_key": generation_key,

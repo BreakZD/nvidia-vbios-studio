@@ -58,6 +58,9 @@ a = Analysis(
     datas=[
         ("nv_vbios_studio/assets/app_icon.ico", "nv_vbios_studio/assets"),
         ("nv_vbios_studio/assets/app_icon.png", "nv_vbios_studio/assets"),
+        ("nv_vbios_studio/assets/check_dark.svg", "nv_vbios_studio/assets"),
+        ("nv_vbios_studio/assets/chevron_down.svg", "nv_vbios_studio/assets"),
+        ("nv_vbios_studio/assets/chevron_up.svg", "nv_vbios_studio/assets"),
     ],
     hiddenimports=hiddenimports,
     hookspath=[],

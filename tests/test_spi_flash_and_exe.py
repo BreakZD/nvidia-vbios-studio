@@ -165,11 +165,21 @@ class TestRomSignatureAnalysis:
 
 class TestFlashManagerAndRecovery:
     def test_official_command_has_zero_bypass_flags(self, tmp_path: Path) -> None:
-        cmd = flash_manager.build_nvflash_official_command(Path("nvflash64.exe"), 0, tmp_path / "fw.rom")
-        assert cmd == ["nvflash64.exe", "--index=0", "--auto", str(tmp_path / "fw.rom")]
+        fw = tmp_path / "fw.rom"
+        cmd = flash_manager.build_nvflash_official_command(Path("nvflash64.exe"), 0, fw)
+        assert cmd == ["nvflash64.exe", "--index=0", "--auto", str(fw)]
+        assert "-6" not in cmd
         flags_only = [c.lower() for c in cmd[:-1]]
-        for forbidden in ("-4", "-5", "-6", "--protectoff", "--overridesub", "--overrideid", "--override"):
+        for forbidden in ("-4", "-5", "--protectoff", "--overrideid", "--override"):
             assert forbidden not in flags_only
+
+        cmd_sub = flash_manager.build_nvflash_official_command(
+            Path("nvflash64.exe"), 0, fw, allow_subsys_override=True
+        )
+        assert cmd_sub == ["nvflash64.exe", "--index=0", "-6", "--auto", str(fw)]
+        flags_sub = [c.lower() for c in cmd_sub[:-1]]
+        for forbidden in ("-4", "-5", "--protectoff", "--overrideid", "--override"):
+            assert forbidden not in flags_sub
 
     @pytest.mark.parametrize(
         ("rc", "output", "expected_ok", "expected_code"),
