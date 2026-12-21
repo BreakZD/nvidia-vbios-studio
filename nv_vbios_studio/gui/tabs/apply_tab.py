@@ -554,6 +554,8 @@ class ApplyTab(QWidget):
     def log(self, message: str) -> None:
         stamp = dt.datetime.now().strftime("%H:%M:%S")
         self.log_console.appendPlainText(f"[{stamp}] {message}")
+        sb = self.log_console.verticalScrollBar()
+        sb.setValue(sb.maximum())
 
     @property
     def is_flash_in_flight(self) -> bool:

@@ -185,6 +185,21 @@ class TestFlashManagerAndRecovery:
         ("rc", "output", "expected_ok", "expected_code"),
         [
             (0, "Update successful.\nA reboot is required.", True, "update_ok"),
+            (
+                0,
+                "WARNING: Firmware image PCI Subsystem ID (103C.8D40)\n"
+                "  does not match adapter PCI Subsystem ID (103C.8E35).\n"
+                "Overriding the PCI Subsystem ID mismatch.\n"
+                "Firmware update successful.",
+                True,
+                "update_ok",
+            ),
+            (
+                1,
+                "Overriding the PCI Subsystem ID mismatch.\nProgress: 97%\nERROR: Invalid firmware signature",
+                False,
+                "signature_mismatch",
+            ),
             (1, "Progress: 97%\nERROR: Invalid firmware signature", False, "signature_mismatch"),
             (1, "ERROR: PCI Subsystem ID mismatch", False, "pci_mismatch"),
             (1, "ERROR: EEPROM is write protected", False, "eeprom_protected"),

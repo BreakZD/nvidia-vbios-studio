@@ -53,6 +53,11 @@ KNOWN_GPU_LOCKING_PROCS: tuple[str, ...] = (
     "evgaprecision.exe",
 )
 
+_SUCCESS_KEYWORDS: tuple[str, ...] = (
+    "firmware update successful",
+    "update successful",
+    "image update successful",
+)
 _SIGNATURE_FAIL_KEYWORDS: tuple[str, ...] = (
     "signature mismatch",
     "invalid signature",
@@ -143,16 +148,25 @@ def build_nvflash_official_command(
 
 def parse_nvflash_output(output: str, returncode: int) -> tuple[bool, str, str]:
     """Classify nvflash64 output into ``(ok, error_code, localized_summary)``."""
-    low = (output or "").lower()
-    if any(kw in low for kw in _SIGNATURE_FAIL_KEYWORDS):
+    raw_text = output or ""
+    low_full = raw_text.lower()
+    # Filter out informational -6 override lines so "Overriding the PCI Subsystem ID mismatch."
+    # is never misclassified as a fatal mismatch error.
+    filtered = "\n".join(
+        ln for ln in raw_text.splitlines() if "overriding" not in ln.lower()
+    ).lower()
+
+    if returncode == 0 and any(kw in low_full for kw in _SUCCESS_KEYWORDS) and "error:" not in filtered:
+        return True, "update_ok", tr("flash.ok.summary")
+    if any(kw in filtered for kw in _SIGNATURE_FAIL_KEYWORDS):
         return False, "signature_mismatch", tr("flash.fail.signature_mismatch")
-    if any(kw in low for kw in _PCI_MISMATCH_KEYWORDS):
+    if any(kw in filtered for kw in _PCI_MISMATCH_KEYWORDS):
         return False, "pci_mismatch", tr("flash.fail.pci_mismatch")
-    if any(kw in low for kw in _EEPROM_KEYWORDS):
+    if any(kw in filtered for kw in _EEPROM_KEYWORDS):
         return False, "eeprom_protected", tr("flash.fail.eeprom_protected")
-    if any(kw in low for kw in _DRIVER_UNLOAD_KEYWORDS):
+    if any(kw in filtered for kw in _DRIVER_UNLOAD_KEYWORDS):
         return False, "driver_unload", tr("flash.fail.driver_unload")
-    if returncode == 0 and not any(kw in low for kw in _GENERIC_FAIL_KEYWORDS):
+    if returncode == 0 and not any(kw in filtered for kw in _GENERIC_FAIL_KEYWORDS):
         return True, "update_ok", tr("flash.ok.summary")
     return False, "generic_error", tr("flash.fail.generic", code=returncode)
 
